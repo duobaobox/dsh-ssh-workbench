@@ -518,8 +518,24 @@ test('the hierarchy page scopes local file requests to the session workspace', (
   assert.match(bundleSource, /rootLabel: cwd/)
   assert.match(bundleSource, /pathSeparatorFor\(navRoot\)/)
   assert.match(bundleSource, /foldedRoot/)
-  assert.match(bundleSource, /uiWorkspaceService/)
-  assert.match(bundleSource, /pickDirectory\(\)/)
-  assert.match(bundleSource, /chooseDirectory = async/)
-  assert.match(bundleSource, /files\.pickDirectory/)
+  // The hierarchy page already shows the full workspace path with breadcrumbs,
+  // so it has no directory picker: the session root is the only root.
+  assert.doesNotMatch(bundleSource, /uiWorkspaceService/)
+  assert.doesNotMatch(bundleSource, /pickDirectory/)
+  assert.doesNotMatch(bundleSource, /files\.pickDirectory/)
+})
+
+test('destructive file dialogs use the DSH Button primitive', () => {
+  const start = bundleSource.indexOf('const deleteCard = deleteTarget')
+  const end = bundleSource.indexOf('const newFolderModal = dialog', start)
+  assert.ok(start >= 0 && end > start)
+  const deleteCard = bundleSource.slice(start, end)
+  // The shell's own Modal supplies the footer row; each action is the official
+  // Button primitive (outline) instead of a locally styled <button>.
+  assert.match(deleteCard, /h\(UiButton, \{/)
+  assert.match(deleteCard, /variant: 'outline'/)
+  assert.match(deleteCard, /autoFocus: true/)
+  assert.match(deleteCard, /color: 'var\(--dsw-alias-state-error-primary\)'/)
+  assert.doesNotMatch(deleteCard, /dsh-ssh-workbench-button-ghost/)
+  assert.doesNotMatch(deleteCard, /dsh-ssh-workbench-button-danger/)
 })
