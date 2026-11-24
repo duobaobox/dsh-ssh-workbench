@@ -771,3 +771,71 @@ test('a session cwd outside the local pane root is browsable in hierarchy mode',
     await fsp.rm(root, { recursive: true, force: true })
   }
 })
+
+test('chunk transfers only use the adapter that opened them', async () => {
+  const { deps, state } = makeDeps()
+  const handler = createRoutes(deps)
+  // A session id that looks local but was never opened here must not be routed
+  // to the local adapter: that guess used to answer "local transfer session not
+  // found" for uploads the SSH runtime was actually tracking.
+  const chunk = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/write-chunk', {
+    session: 'locw_not_opened',
+    offset: 0,
+    contentBase64: Buffer.from('hi').toString('base64'),
+  })
+  assert.equal(chunk.status, 200)
+  assert.equal(state.localfsCalls.length, 0, 'an unknown session must not reach the local adapter')
+  assert.equal(typeof handler.dispose, 'function', 'the host disposer must release scoped adapters')
+})
+
+test('session scope eviction never closes an adapter with an open transfer', async () => {
+  const cwds = []
+  for (let index = 0; index < 9; index += 1) {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), `sdh-scope-${index}-`))
+    cwds.push(dir)
+  }
+  try {
+    const { deps } = makeDeps()
+    deps.localfs.resolve = async (value) => (path.isAbsolute(value) ? value : path.join(cwds[0], value))
+    deps.localfs.resolveEntry = deps.localfs.resolve
+    deps.getSessionCwd = (sessionId) => {
+      const index = Number(String(sessionId).replace('session-', ''))
+      return Number.isInteger(index) && index >= 0 && index < cwds.length ? cwds[index] : undefined
+    }
+    deps.getSessionCwd('session-0')
+    const handler = createRoutes(deps)
+
+    // Touch the first scope, start an upload against it, then churn the cache
+    // past its limit so the first scope is evicted while the upload is open.
+    await call(handler, 'POST', '/dsh-ssh-workbench/sftp/list', { ref: '__local__', session: 'session-0', path: cwds[0] })
+    const opened = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/open-write', {
+      ref: '__local__',
+      session: 'session-0',
+      path: path.join(cwds[0], 'upload.bin'),
+    })
+    assert.equal(opened.status, 200)
+    const session = opened.json.result.session
+    for (let index = 1; index < cwds.length; index += 1) {
+      const listed = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/list', {
+        ref: '__local__',
+        session: `session-${index}`,
+        path: cwds[index],
+      })
+      assert.equal(listed.status, 200)
+    }
+
+    const chunk = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/write-chunk', {
+      session,
+      offset: 0,
+      contentBase64: Buffer.from('survives eviction').toString('base64'),
+    })
+    assert.equal(chunk.status, 200, 'evicting a scope must not close a busy adapter')
+    const closed = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/close-write', { session })
+    assert.equal(closed.status, 200)
+    assert.equal(await fsp.readFile(path.join(cwds[0], 'upload.bin'), 'utf8'), 'survives eviction')
+
+    await handler.dispose()
+  } finally {
+    await Promise.all(cwds.map((dir) => fsp.rm(dir, { recursive: true, force: true })))
+  }
+})

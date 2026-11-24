@@ -539,3 +539,53 @@ test('destructive file dialogs use the DSH Button primitive', () => {
   assert.doesNotMatch(deleteCard, /dsh-ssh-workbench-button-ghost/)
   assert.doesNotMatch(deleteCard, /dsh-ssh-workbench-button-danger/)
 })
+
+test('the file row mentions its path into the conversation composer', () => {
+  const start = bundleSource.indexOf('const renderRowMenu = (entry) => {')
+  const end = bundleSource.indexOf('// ── render helpers', start)
+  assert.ok(start >= 0 && end > start)
+  const rowMenu = bundleSource.slice(start, end)
+  // The mention button sits inside the shared row-actions span, before the
+  // ellipsis, so hover reveal and keyboard order both stay left-to-right.
+  assert.match(rowMenu, /className: 'dsh-ssh-workbench-row-mention'/)
+  assert.match(rowMenu, /iconAt\(\)/)
+  assert.match(rowMenu, /mentionEntry\(entry\)/)
+  assert.ok(
+    rowMenu.indexOf('mentionButton') < rowMenu.indexOf('moreButton'),
+    'the mention button must come before the ellipsis',
+  )
+  assert.match(rowMenu, /className: 'dsh-ssh-workbench-row-actions' \}, mentionButton, moreButton\)/)
+  assert.match(rowMenu, /className: 'dsh-ssh-workbench-row-actions' \}, mentionButton, official\)/)
+  assert.doesNotMatch(rowMenu, /return null/)
+
+  // The insertion reuses the session-scoped reference event and falls back to
+  // plain mention text, exactly like the sidebar Reference action.
+  const mentionStart = bundleSource.indexOf('const mentionEntry = (entry) => {')
+  const mentionEnd = bundleSource.indexOf('const handleRowAction', mentionStart)
+  assert.ok(mentionStart >= 0 && mentionEnd > mentionStart)
+  const mention = bundleSource.slice(mentionStart, mentionEnd)
+  assert.match(mention, /insertComposerReference\(sessionId, fileReference\(mention, entry\.name, isDir\)\)/)
+  assert.match(mention, /bridge\.actions\.insertText/)
+  assert.match(mention, /t\('files\.mentionFailed'\)/)
+  // Confirmations go through the shell Toast so the file list never reflows.
+  assert.match(bundleSource, /const flashToast = \(text\) => \{\n\s*if \(Toast == null\) \{ flashNotice\(text\); return \}/)
+  assert.match(mention, /flashToast\(label\)/)
+  assert.doesNotMatch(mention, /flashNotice\(label\)/)
+  assert.match(bundleSource, /const filesToastNode = toast && Toast/)
+  assert.match(bundleSource, /notice && Toast == null \? h\('div'/)
+
+  // Reference objects mirror the official file-reference contract: the chip
+  // label is the entry name, the clipboard payload is the @ path.
+  assert.match(bundleSource, /function fileReference\(mention, label, isDir\)/)
+  assert.match(bundleSource, /appearance: isDir \? 'folder' : 'file'/)
+  assert.match(bundleSource, /clipboardText: mention/)
+  assert.match(bundleSource, /function fileMentionText\(value, isDir\)/)
+  assert.match(bundleSource, /return isDir \? `@"\$\{path}` : `@"\$\{path\}"`/)
+})
+
+test('the mention button reuses the row-more button styling', () => {
+  assert.match(bundleSource, /\.dsh-ssh-workbench-row-more,\.dsh-ssh-workbench-row-mention\{width:24px;height:24px/)
+  assert.match(bundleSource, /\.dsh-ssh-workbench-row-mention:hover\{/)
+  assert.match(bundleSource, /'files\.mention': '引用到对话'/)
+  assert.match(bundleSource, /'files\.mention': 'Reference in chat'/)
+})
