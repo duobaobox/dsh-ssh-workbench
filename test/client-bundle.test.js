@@ -146,7 +146,7 @@ test('file rows reuse the official context menu instead of a private popup', () 
   assert.match(bundleSource, /const FILES_MENU_TARGET = `\$\{NS\}\.file`/)
   assert.match(bundleSource, /function resolveFilesMenuActions\(value\)/)
   assert.match(bundleSource, /filesMenuPanels\.set\(panelIdRef\.current, menuBoxRef\.current\)/)
-  assert.match(bundleSource, /getTriggerProps\(menuTargetOf\(entry\), rowHandlers\)/)
+  assert.match(bundleSource, /getTriggerProps\(menuTargetOf\(entry\), handlers\)/)
   assert.match(bundleSource, /renderFactorySlot\('contextMenu\.button'/)
   assert.match(bundleSource, /id: 'delete',\s*\n\s*label: t\('files\.delete'\),\s*\n\s*danger: true/)
 })
@@ -517,7 +517,11 @@ test('the hierarchy page scopes local file requests to the session workspace', (
   // breadcrumb segments.
   assert.match(bundleSource, /rootLabel: cwd/)
   assert.match(bundleSource, /pathSeparatorFor\(navRoot\)/)
-  assert.match(bundleSource, /foldedRoot/)
+  // Root containment is segment-aware and separator-agnostic, so `/a/bc` is
+  // never treated as living inside `/a/b`.
+  assert.match(bundleSource, /const withinRoot = \(value\) => isWithinFilePath\(value, navRoot\)/)
+  assert.match(bundleSource, /function isWithinFilePath\(value, root\)/)
+  assert.match(bundleSource, /function relativeToRoot\(value, root\)/)
   // The hierarchy page already shows the full workspace path with breadcrumbs,
   // so it has no directory picker: the session root is the only root.
   assert.doesNotMatch(bundleSource, /uiWorkspaceService/)
@@ -588,4 +592,68 @@ test('the mention button reuses the row-more button styling', () => {
   assert.match(bundleSource, /\.dsh-ssh-workbench-row-mention:hover\{/)
   assert.match(bundleSource, /'files\.mention': '引用到对话'/)
   assert.match(bundleSource, /'files\.mention': 'Reference in chat'/)
+})
+
+test('the file pane can switch between list and grid views', () => {
+  // Persisted preference, defaulting to the list view.
+  assert.match(bundleSource, /const \[viewMode, setViewMode\] = useState\(\(\) => \{/)
+  assert.match(bundleSource, /getItem\('dsh-ssh-workbench\.files\.viewMode'\) === 'grid' \? 'grid' : 'list'/)
+  assert.match(bundleSource, /setItem\('dsh-ssh-workbench\.files\.viewMode', next\)/)
+  // A segmented control in the toolbar, pressed state per view.
+  assert.match(bundleSource, /const viewSwitch = h\('div', \{/)
+  assert.match(bundleSource, /'data-sdh-files-view-switch': ''/)
+  assert.match(bundleSource, /'aria-pressed': viewMode === 'list', 'data-sdh-files-view': 'list'/)
+  assert.match(bundleSource, /'aria-pressed': viewMode === 'grid', 'data-sdh-files-view': 'grid'/)
+  // The switch sits right after the transfer-history tool in the header; the
+  // history tool is absent on the local chrome, so the switch then follows the
+  // search toggle directly.
+  assert.match(
+    bundleSource,
+    /: tool\(t\('files\.history'\), iconHistory\(\), \(\) => setHistoryOpen\(\(value\) => !value\), !server\),\s*\n\s*viewSwitch,/,
+  )
+  // Rows and tiles share one trigger wiring and differ only in markup.
+  assert.match(bundleSource, /const entryTriggerProps = \(entry\) => \{/)
+  assert.match(bundleSource, /const renderListRow = \(entry\) => \{/)
+  assert.match(bundleSource, /const renderGridTile = \(entry\) => \{/)
+  assert.match(bundleSource, /className: 'dsh-ssh-workbench-files-grid', 'data-sdh-files-layout': 'grid'/)
+  // The container marker is distinct from the per-button view marker.
+  assert.match(bundleSource, /'data-sdh-files-layout': 'list'/)
+  assert.match(bundleSource, /className: 'dsh-ssh-workbench-files-tile'/)
+  assert.match(bundleSource, /isDir\s*\n\s*\? nativeFolderIcon\(false, 30\)/)
+  // Grid tiles keep the hover-only @/… actions.
+  assert.match(bundleSource, /\.dsh-ssh-workbench-files-tile:hover \.dsh-ssh-workbench-row-actions/)
+  assert.match(bundleSource, /'files\.viewGrid': '网格视图'/)
+  assert.match(bundleSource, /'files\.viewGrid': 'Grid view'/)
+  assert.match(bundleSource, /'files\.viewList': '列表视图'/)
+  assert.match(bundleSource, /'files\.viewList': 'List view'/)
+})
+
+test('grid tiles lazily load real image thumbnails', () => {
+  // Budget and pool: 2 MiB per image, three reads in flight at most.
+  assert.match(bundleSource, /const FILES_THUMB_MAX_BYTES = 2 \* 1024 \* 1024/)
+  assert.match(bundleSource, /const FILES_THUMB_CONCURRENCY = 3/)
+  // Only recognized image extensions ask for bytes.
+  assert.match(bundleSource, /const isImage = !isDir && Boolean\(FILES_IMAGE_TYPES\[filesExtension\(entry\.name\)\]\)/)
+  // Reads reuse the same /sftp/read channel as the preview, base64 payload.
+  assert.match(bundleSource, /filesPost\('\/sftp\/read', \{ ref: server, path: entry\.path, base64: true, maxBytes: FILES_THUMB_MAX_BYTES \}\)/)
+  // Truncated or unreadable results fall back to the icon, never a partial decode.
+  assert.match(bundleSource, /result\.truncated === true/)
+  assert.match(bundleSource, /markThumb\(seq, entry\.path, \{ failed: true \}\)/)
+  // Bytes become a blob URL that is revoked when the directory changes.
+  assert.match(bundleSource, /URL\.createObjectURL\(new Blob\(\[bytes\], \{ type: mime \}\)\)/)
+  assert.match(bundleSource, /URL\.revokeObjectURL/)
+  assert.match(bundleSource, /thumbSeqRef\.current \+= 1/)
+  // Oversize files skip the download entirely using the listing's size.
+  assert.match(bundleSource, /Number\.isFinite\(entry\.size\) && entry\.size > FILES_THUMB_MAX_BYTES/)
+  // Lazy loading: placeholders are observed, not eagerly fetched.
+  assert.match(bundleSource, /new IntersectionObserver\(/)
+  assert.match(bundleSource, /data-sdh-thumb-path/)
+  assert.match(bundleSource, /const observeThumb = \(node\) => \{/)
+  // Loaded thumbnails render as cover-fit images inside a taller icon well.
+  assert.match(bundleSource, /h\('img', \{ className: 'dsh-ssh-workbench-files-tile-thumb', src: thumb\.url, alt: '', draggable: false \}\)/)
+  assert.match(bundleSource, /'\.dsh-ssh-workbench-files-tile-icon>img\.dsh-ssh-workbench-files-tile-thumb\{width:100%;height:56px;object-fit:cover;border-radius:var\(--dsw-radius-sm\);background:var\(--dsw-alias-bg-module-platform\)\}'/)
+  // The list view never mounts placeholders, so it never schedules reads.
+  const listRow = bundleSource.match(/const renderListRow = \(entry\) => \{[\s\S]*?(?=const renderGridTile)/)
+  assert.ok(listRow, 'renderListRow snippet found')
+  assert.doesNotMatch(listRow[0], /data-sdh-thumb-path|tile-thumb/)
 })

@@ -31,6 +31,7 @@ lib/
     ├── secrets.js           密码/私钥口令（0600，本机密钥加密）
     ├── known-hosts.js       主机身份校验与信任记录
     ├── broker.js            连接池、通道池、超时/取消/输出截断
+    ├── ssh2-loader.js       vendor 内 ssh2 的多路加载（CJS require / ESM import / 清 require.cache / 失败不缓存）
     ├── ssh.js               runtime 门面：exec / test / warm / SFTP
     ├── errors.js            错误分类与建议
     ├── activity.js          UI 概览用本地操作记录（非审计）
@@ -42,11 +43,13 @@ lib/
 
 vendor/
 ├── xterm.js                 终端渲染构建输入（xterm.js UMD，MIT；实际已内联进 lib/client.js，无运行时路由）
-├── ssh2/                    纯 JS SSH 传输实现（MIT，随包携带；broker.js 直接 import）
+├── ssh2/                    纯 JS SSH 传输实现（MIT，随包携带；经 lib/core/ssh2-loader.js 加载）
 └── node_modules/            ssh2 的纯 JS 运行时依赖（asn1 / bcrypt-pbkdf / safer-buffer / tweetnacl）
 ```
 
-`ssh2` 不通过 `dependencies` 安装，而是以纯 JS 形式 vendor 进发布包（`vendor/ssh2` + `vendor/node_modules/`）；broker 用相对路径动态 import。这样插件安装不触发 `node-gyp`、不需要本机编译工具链、也不依赖 npm 网络，代价是包体积略大。ssh2 的可选原生模块（`cpu-features`、`nan`、`sshcrypto.node`）全部未携带，ssh2 会回退到纯 JS 实现。
+`ssh2` 不通过 `dependencies` 安装，而是以纯 JS 形式 vendor 进发布包（`vendor/ssh2` + `vendor/node_modules/`），由 `lib/core/ssh2-loader.js` 加载。这样插件安装不触发 `node-gyp`、不需要本机编译工具链、也不依赖 npm 网络，代价是包体积略大。ssh2 的可选原生模块（`cpu-features`、`nan`、`sshcrypto.node`）全部未携带，ssh2 会回退到纯 JS 实现。
+
+加载器为什么要做多路兜底：ssh2 是 CommonJS 包，运行时对它的 ESM 互操作结果并不稳定（导出可能落在命名导出、`default` 或 `'module.exports'` 上），所以三种形态都要接受；另外开发期的插件重装会短暂让 vendor 文件缺失或为空，运行时会把这个空结果缓存到进程结束（ESM 注册表无法从用户代码清除），因此加载器会先清 `require.cache` 再 `require()`、再退回 `import()`、二次 `require()`、带 `?v=` 参数的 `import()`，并且**失败结果不缓存**，下一次调用自动重试。这样一次瞬时故障不会让远程能力在整个宿主生命周期内不可用。
 
 ## 一次远程工具执行的完整路径
 
@@ -92,6 +95,20 @@ DSH 的内置 shell 工具按宿主平台二选一：POSIX 宿主有 `bash`、�
 - 方言决定命令构造：POSIX 用 `cd -- ... && ...` + 可选 `timeout` 包装；Windows 用 UTF-16LE base64 的 `powershell -EncodedCommand` 脚本（内含 UTF-8 输出、`Set-Location`、显式退出码），没有远端 `timeout`。
 - `remote_bash` 与 `remote_pwsh` 互相拒绝错误方言并给出改用建议；即使 `platform` 手填错误，探测结果也会纠正。
 - `ctx.tools.guard()` 按每个显式 server 的方言选择 POSIX 或 PowerShell 规则集；facts 缺失时两套都跑。
+
+### 路径形态
+
+文件面板与 SFTP 面板不按宿主 `process.platform` 分支，而是按**路径形态**判断：绝对路径可能是 `/x`（POSIX）、`C:\x` 或 `C:/x`（盘符）、`\\host\share`（UNC）。差异集中在一组助手里：
+
+| 位置 | 助手 | 作用 |
+|---|---|---|
+| `lib/client.js` | `isAbsoluteFilePath` | 三种绝对形态统一识别（新建/重命名对话框、远程 home 探针） |
+| `lib/client.js` | `normalizeFilePath` | 折叠分隔符、去尾分隔符、盘符与 UNC 折小写（UNC 的 `\\` 前缀会被单独还原，避免退化成 POSIX 绝对路径） |
+| `lib/client.js` | `relativeToRoot` / `isWithinFilePath` | 段感知的包含判断（`/a/bc` 不属于 `/a/b`），替代字符串前缀比较 |
+| `lib/client.js` | `filePathDepth` / `dirNameOf` | 搜索结果的缩进层级与目录标签，按 `/` 和 `\` 双分隔符切分 |
+| `lib/core/ssh.js` | `sftpPathSeparator` / `joinSftpPath` | 按远端 root 自身使用的分隔符拼接列表条目，盘符根 `C:` 单独补 `\` |
+
+远程 home（`/sftp/home`）可能返回 `C:/Users/x`；面板据此把导航根设为该路径，而不是回退 `/`。
 
 ## 后台任务
 
