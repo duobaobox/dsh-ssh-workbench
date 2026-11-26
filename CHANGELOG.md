@@ -4,6 +4,31 @@
 
 > 产品对外名称：**SSH Workbench / 远程工作台**（v1.6.4 起统一）。包名 `dsh-ssh-workbench`、数据目录 `~/.dsh/ssh-workbench`。历史条目中的旧标识已统一为当前名称，便于检索。
 
+## [1.7.13] - 2026-11-26
+
+本版本是 review 收尾批次：按 ROI 完成剩余的高价值小项（Then 阶段的 3/6/7 前半与快赢杂项），对齐安全文档，并把发布链路固化进 CI。它是 1.7.12 之后的正式版。
+
+### 安全与信任
+
+- **区分「主机密钥变更」与「未知主机」**（P2-11）：`known-hosts` 新增结构化 `verifyStatus`（`match` / `changed` / `unknown`），broker 的 `hostVerifier` 采用它；受信主机指纹变化时连接错误现在是 `HOST_KEY_MISMATCH`（附旧/新指纹与专属 suggestedAction），不再是笼统的 `HOST_KEY_UNKNOWN`。首次接触未记录主机的语义不变。
+- **`readTextFile` 只把「文件不存在」当首次运行**（P3-4）：权限、EISDIR 等真实读故障现在带路径抛错，不再静默回落空状态（旧行为会让 known_hosts/prefs/secrets/store 像被「清空」一样继续跑，可能触发 TOFU 重记与配置覆盖）。
+- **SECURITY.md / README 与实现重新对齐**（P2-15）：SECURITY.md 的「不做原子替换、不做备份」已过时——1.7.12 起覆盖写有明确的 posix-rename/备份搬移语义，现如实描述；README 的写入语义同步更新；`localRoot` 缺失路径的词法兜底行为补入安全说明。
+
+### 资源与诚实性
+
+- **本地传输会话有界且可回收**（P2-6）：本地文件 API 的传输会话上限 8 个（超限逐出最旧），60 秒空闲回收（与远端运行时一致），描述符不再无界累积；关闭未知会话现在报 `404 unknown transfer session`（远端本来就会抛 `TRANSFER_SESSION`），不再返回静默成功让客户端误以为传输完成。
+- **`remote_glob` 如实报告截断**（P2-3）：当访问预算（`maxResults × 20`）把遍历截断、仍有目录未探索时，结果现在标注 `[results truncated by the configured limit]`——包括「0 命中但其实没搜完」的情况，不再谎报 `(no matches)`。
+- **`remote_grep` 透出 stderr**（P2-3）：grep 在 `head` 后退出码恒为 0/1，权限拒绝等警告只出现在 stderr；现把首行 stderr（含行数提示）附加到输出，搜索失败可诊断。
+- **客户端 `tr` 守卫**（P3-3）：bundle 前段第二处 `tr` 现与后段一致——locale 服务返回 `undefined` 时回落 fallback 文案，不再把字面 `"undefined"` 渲染到 UI。
+
+### 发布链路
+
+- **CI 固化发布检查**：`npm publish --dry-run`（捕捉 files/exports/peerDependencies 漂移）与 tarball artifact 上传（保留 14 天）加入 CI；1.7.10 起失败的 SSH 集成测试已修复，CI 恢复可信。
+
+### 内部
+
+- 单元测试 287 → 294（主机密钥双语义、本地会话逐出/未知关闭 404、glob 截断、grep stderr、readTextFile 故障、verifyStatus）。
+
 ## [1.7.12] - 2026-11-26
 
 本版本落实 `docs/review-2026-11-26.md` 的 P0 与全部 P1 修复（数据完整性、执行语义、审批围栏、PowerShell 黑名单），并完成可快赢的 P2 项。

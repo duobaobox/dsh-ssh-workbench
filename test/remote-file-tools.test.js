@@ -246,3 +246,36 @@ test('remote_write writes through a symlink instead of replacing it', async () =
   assert.equal(h.store.get('/home/demo/link'), 'new\n')
   assert.equal(h.chmodCalls.length, 0)
 })
+
+test('remote_glob reports truncation when the visited budget leaves directories unexplored', async () => {
+  isolatedPrefs()
+  const files = Array.from({ length: 30 }, (_, i) => ({ name: `f${i}`, path: `/home/demo/f${i}`, type: 'file' }))
+  const runtime = {
+    async sftpHome() { return '/home/demo' },
+    async sftpList(_server, path) {
+      if (path === '/home/demo') return [...files, { name: 'deep', path: '/home/demo/deep', type: 'dir' }]
+      if (path === '/home/demo/deep') return [{ name: 'needle.log', path: '/home/demo/deep/needle.log', type: 'file' }]
+      throw new Error(`ENOENT: ${path}`)
+    },
+  }
+  const glob = createRemoteGlobTool({ runtime, config: CONFIG, loadInventory: () => SERVERS, recordActivity: () => {} })
+  // maxResults 1 → visited budget 20; the 31 root entries blow past it in the
+  // first listing and the walk never reaches the queued `deep/` directory.
+  const result = await glob.execute({ server: 'web-1', pattern: '**/needle.log', maxResults: 1 }, { agent: { session: { id: 's1' } }, signal: { aborted: false } })
+  assert.match(result.text, /\(no matches\)/)
+  assert.match(result.text, /\[results truncated by the configured limit\]/)
+})
+
+test('remote_grep surfaces grep stderr warnings instead of dropping them', async () => {
+  const h = makeHarness({
+    execResult: {
+      outcome: 'success',
+      exitCode: 0,
+      stdout: '/home/demo/app.log:3:listen 80\n',
+      stderr: 'grep: /home/demo/secret: Permission denied\ngrep: /home/demo/other: Permission denied\n',
+      truncated: { stdout: false, stderr: false },
+    },
+  })
+  const result = await h.grep.execute({ server: 'web-1', pattern: 'listen' }, h.exec)
+  assert.match(result.text, /\[stderr\] grep: \/home\/demo\/secret: Permission denied \(\+1 more stderr lines\)/)
+})

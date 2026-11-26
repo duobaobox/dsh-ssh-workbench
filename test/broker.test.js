@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import { createSessionBroker } from '../lib/core/broker.js'
+import { createKnownHosts } from '../lib/core/known-hosts.js'
 
 import { FakeClient } from './helpers/fake-client.js'
 
@@ -271,5 +275,34 @@ test('withSftp holds the channel until a timed-out handler settles', async () =>
 
   settle()
   assert.equal(await second, 'second', 'the queued call enters only after the release')
+  await broker.closeAll()
+})
+
+test('a changed host key reports HOST_KEY_MISMATCH while an unknown host stays HOST_KEY_UNKNOWN', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'broker-hostkey-'))
+  const known = createKnownHosts({ file: path.join(dir, 'known_hosts') })
+  FakeClient.reset()
+  // FakeClient presents the hex of 'ab'.repeat(32); trust a different key so
+  // connect() observes a CHANGED key on a trusted host.
+  known.trust(server, 'ff'.repeat(32))
+  const broker = createSessionBroker({
+    getSecret: () => 'pw',
+    knownHosts: known,
+    config: { connectTimeoutMs: 2000, commandTimeoutMs: 2000 },
+    ClientCtor: FakeClient,
+  })
+  await broker.exec(server, 'echo ok', {}).then((result) => {
+    assert.equal(result.outcome, 'failed')
+    assert.equal(result.errorCode, 'HOST_KEY_MISMATCH')
+    assert.match(result.stderr, /changed since it was trusted/)
+    assert.match(result.suggestedAction, /CHANGED/)
+    assert.equal(result.fingerprint, Buffer.from(FakeClient.presentsFingerprint, 'utf8').toString('hex'))
+  })
+
+  // First contact with an unrecorded host keeps the old semantics.
+  const stranger = { ...server, id: 'srv-9', host: '10.0.0.9' }
+  await broker.exec(stranger, 'echo ok', {}).then((result) => {
+    assert.equal(result.errorCode, 'HOST_KEY_UNKNOWN')
+  })
   await broker.closeAll()
 })

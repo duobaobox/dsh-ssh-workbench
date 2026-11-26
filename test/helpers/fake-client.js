@@ -15,6 +15,8 @@ export class FakeClient extends EventEmitter {
   static hangSftpWrites = false
   static hangSftpReads = false
   static sftpStatSize = null
+  /** When set, connect() presents this fingerprint to hostVerifier (raw hex). */
+  static presentsFingerprint = 'ab'.repeat(32)
   static reset() {
     FakeClient.instances = []
     FakeClient.outputFor = null
@@ -25,6 +27,7 @@ export class FakeClient extends EventEmitter {
     FakeClient.hangSftpWrites = false
     FakeClient.hangSftpReads = false
     FakeClient.sftpStatSize = null
+    FakeClient.presentsFingerprint = 'ab'.repeat(32)
   }
 
   constructor() {
@@ -43,6 +46,20 @@ export class FakeClient extends EventEmitter {
   connect(config) {
     this.connectConfig = config
     setImmediate(() => {
+      // Mirror ssh2: the verifier runs during the handshake and a rejection
+      // surfaces as a connection error mentioning host key verification.
+      if (typeof config?.hostVerifier === 'function') {
+        let accepted = true
+        try {
+          accepted = config.hostVerifier(Buffer.from(FakeClient.presentsFingerprint, 'utf8'))
+        } catch {
+          accepted = false
+        }
+        if (accepted !== true) {
+          this.emit('error', new Error('Host key verification failed.'))
+          return
+        }
+      }
       this.connected = true
       this.emit('ready')
     })

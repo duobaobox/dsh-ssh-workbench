@@ -109,7 +109,10 @@ function makeDeps() {
         state.closedTransfers.push(serverId)
         return 1
       },
-      sftpCloseTransfer: async (session, options = {}) => ({ session, path: '/tmp/a.bin', bytes: 11, server: 'id', ...(options.verify ? { verified: true } : {}) }),
+      sftpCloseTransfer: async (session, options = {}) => {
+        if (state.sftpErrors.close === session) throw new Error(`unknown transfer session ${session}`)
+        return { session, path: '/tmp/a.bin', bytes: 11, server: 'id', ...(options.verify ? { verified: true } : {}) }
+      },
       warm: (server) => state.warmed.push(server.name),
       invalidate: (serverId) => state.invalidated.push(serverId),
     },
@@ -969,4 +972,22 @@ test('oversized request bodies get a real 413 instead of a connection reset', as
   await handler(req, res)
   assert.equal(res.statusCode, 413)
   assert.equal(JSON.parse(res.body).error, 'request body too large')
+})
+
+test('closing an unknown transfer session is a 404, not a silent success', async () => {
+  const { deps, state } = makeDeps()
+  const handler = createRoutes(deps)
+  state.sftpErrors.close = 'ghost-1'
+
+  const finish = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/close-write', { session: 'ghost-1' })
+  assert.equal(finish.status, 404)
+  assert.match(finish.json.error, /unknown transfer session ghost-1/)
+
+  const abort = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/close-write', { session: 'ghost-1', abort: true })
+  assert.equal(abort.status, 404)
+  assert.match(abort.json.error, /unknown transfer session ghost-1/)
+
+  const closeRead = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/close-read', { session: 'ghost-1' })
+  assert.equal(closeRead.status, 404)
+  assert.match(closeRead.json.error, /unknown transfer session ghost-1/)
 })

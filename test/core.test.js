@@ -10,6 +10,7 @@ import { createKnownHosts } from '../lib/core/known-hosts.js'
 import { classifyCommand } from '../lib/core/gate.js'
 import { isBenignReadOnlyExit, parseFacts } from '../lib/core/ssh.js'
 import { classifyExecFailure, suggestedActionFor } from '../lib/core/errors.js'
+import { readTextFile } from '../lib/core/paths.js'
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ssh-workbench-test-'))
@@ -69,6 +70,26 @@ test('known hosts enforces strict mode and records trusted fingerprints', () => 
   assert.equal(known.has(server), true)
   known.revoke(server)
   assert.equal(known.has(server), false)
+})
+
+test('verifyStatus distinguishes a changed key on a trusted host from an unknown host', () => {
+  const dir = tmpDir()
+  const known = createKnownHosts({ file: path.join(dir, 'known_hosts') })
+  const server = { host: '10.0.0.5', port: 22 }
+  // First contact in strict mode: unknown, rejected.
+  assert.deepEqual(known.verifyStatus(server, 'aabb', 'strict'), { accepted: false, outcome: 'unknown' })
+  // accept-new records it.
+  assert.deepEqual(known.verifyStatus(server, 'aabb', 'accept-new'), {
+    accepted: true,
+    outcome: 'match',
+    knownFingerprint: 'sha256:aabb',
+  })
+  // A different key on the same trusted host: CHANGED, not unknown.
+  assert.deepEqual(known.verifyStatus(server, 'ccdd', 'strict'), {
+    accepted: false,
+    outcome: 'changed',
+    knownFingerprint: 'sha256:aabb',
+  })
 })
 
 test('command gate hard-blocks the machine-destruction blacklist and allows everything else', () => {
@@ -291,4 +312,19 @@ test('a corrupt secrets key fails loud instead of silently rotating', () => {
   const fresh = createSecretStore({ file, keyFile })
   assert.equal(fresh.get('server:x:password'), undefined)
   assert.equal(fresh.has('server:x:password'), true, 'presence is reported; only decryption is impossible')
+})
+
+test('readTextFile only treats a missing file as the fallback; real faults throw', () => {
+  const dir = tmpDir()
+  assert.equal(readTextFile(path.join(dir, 'absent.json'), '[]'), '[]')
+  assert.throws(() => readTextFile(dir), /cannot read/)
+  // A path that exists but is not readable as a file must not masquerade as a
+  // first run (the old behavior silently returned the fallback).
+  fs.writeFileSync(path.join(dir, 'unreadable.json'), 'x')
+  fs.chmodSync(path.join(dir, 'unreadable.json'), 0o000)
+  try {
+    assert.throws(() => readTextFile(path.join(dir, 'unreadable.json')), /cannot read/)
+  } finally {
+    fs.chmodSync(path.join(dir, 'unreadable.json'), 0o644)
+  }
 })

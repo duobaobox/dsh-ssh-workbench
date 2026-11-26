@@ -104,9 +104,9 @@ test('sftpList defaults to the canonical root and close-transfer reports the ser
   const nested = await api.sftpList(api.server, entries[0].path)
   assert.deepEqual(nested.map((entry) => entry.name), ['nested.txt'])
 
-  const missing = await api.sftpCloseTransfer('loc-does-not-exist')
-  assert.equal(missing.path, null)
-  assert.equal(missing.server, LOCAL_FILE_REF)
+  // An unknown session id must fail loudly: a silent {path:null} made a
+  // dropped upload look like a finished transfer.
+  await assert.rejects(() => api.sftpCloseTransfer('loc-does-not-exist'), /local transfer session not found/)
 })
 
 test('the local file API cannot escape the workspace root', async (t) => {
@@ -247,4 +247,26 @@ test('sftpRemove refuses to delete the workspace root (B14)', async (t) => {
   )
   assert.equal(fs.existsSync(root), true)
   assert.equal(fs.existsSync(path.join(root, 'file.txt')), true)
+})
+
+test('transfer sessions are capped and the oldest is reaped first', async (t) => {
+  const root = makeRoot()
+  t.after(() => removeAll(root))
+  fs.mkdirSync(root, { recursive: true })
+  const api = createLocalFileApi(createLocalFs({ getRoot: () => root }))
+  t.after(() => api.dispose())
+
+  const ids = []
+  for (let i = 0; i < 9; i += 1) {
+    fs.writeFileSync(path.join(root, `f${i}.txt`), '')
+    const opened = await api.sftpOpenWrite(api.server, path.join(root, `f${i}.txt`))
+    ids.push(opened.session)
+  }
+  // The first session was reaped when the ninth opened (cap is 8).
+  await assert.rejects(() => api.sftpWriteChunk(ids[0], 0, Buffer.from('x')), /local transfer session not found/)
+  // The newest still works.
+  const written = await api.sftpWriteChunk(ids[8], 0, Buffer.from('x'))
+  assert.equal(written.bytes, 1)
+  // And closing the reaped id fails honestly instead of pretending success.
+  await assert.rejects(() => api.sftpCloseTransfer(ids[0]), /local transfer session not found/)
 })

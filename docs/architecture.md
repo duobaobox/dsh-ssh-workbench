@@ -1,4 +1,4 @@
-# SSH Workbench（dsh-ssh-workbench）架构（v1.7.12）
+# SSH Workbench（dsh-ssh-workbench）架构（v1.7.13）
 
 > 产品定位与用法见 [README.md](../README.md)；本文只讲实现分层。
 
@@ -159,5 +159,5 @@ DSH 的内置 shell 工具按宿主平台二选一：POSIX 宿主有 `bash`、�
 
 - 黑名单只拦机器毁灭类命令，不是权限边界。`remote_exec` 的每个 task 都会按目标方言过 guard，但批量并发不改变权限边界。
 - 远程命令不受 DSH 本地沙箱约束；是否审批由 DSH 会话预设决定。
-- 凭据与主机身份：见 `secrets.js` / `known-hosts.js`；未知指纹不会被静默信任。
+- 凭据与主机身份：见 `secrets.js` / `known-hosts.js`；未知指纹不会被静默信任，受信主机指纹变化会以 `HOST_KEY_MISMATCH`（附旧/新指纹）报告，与未知主机（`HOST_KEY_UNKNOWN`）区分。
 - 插件不写 Session 事件、不做审计日志；`activity.json` 只是 UI 概览。
