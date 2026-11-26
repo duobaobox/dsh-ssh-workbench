@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 
-import { joinSftpPath, sftpPathSeparator } from '../lib/core/ssh.js'
+import { joinSftpPath, sftpPathSeparator, sftpReadHighWaterMark } from '../lib/core/ssh.js'
 
 // The client half is a classic script with no exports, so the path helpers are
 // lifted straight out of the bundle and evaluated in a bare context. Keeping
@@ -131,4 +131,18 @@ test('the browser bundle evaluates with the helpers in scope', () => {
   }
   vm.runInNewContext(source, { window })
   assert.ok(registration && typeof registration.factory === 'function')
+})
+
+test('an SFTP read asks for a chunk sized to the caller budget', () => {
+  // ssh2 defaults to 64 KiB, which is latency-bound on a high-RTT link; the
+  // measured sweet spot is 1 MiB, and a smaller read budget must not pull more.
+  assert.equal(sftpReadHighWaterMark(undefined), 1024 * 1024)
+  assert.equal(sftpReadHighWaterMark(5 * 1024 * 1024), 1024 * 1024)
+  assert.equal(sftpReadHighWaterMark(2 * 1024 * 1024), 1024 * 1024)
+  assert.equal(sftpReadHighWaterMark(1024 * 1024), 1024 * 1024)
+  assert.equal(sftpReadHighWaterMark(262144), 262144)
+  // Never below ssh2's own default: a tiny budget still fills one chunk.
+  assert.equal(sftpReadHighWaterMark(1024), 64 * 1024)
+  assert.equal(sftpReadHighWaterMark(0), 1024 * 1024)
+  assert.equal(sftpReadHighWaterMark(-5), 1024 * 1024)
 })

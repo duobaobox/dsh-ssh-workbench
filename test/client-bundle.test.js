@@ -411,6 +411,34 @@ test('workbench client fixes: preview, focus, active-tab polling, cleanup', () =
   // U5: the remote pane asks for the login home and falls back to '/'.
   assert.match(bundleSource, /post\('\/sftp\/home', \{ ref \}\)/)
   assert.match(bundleSource, /activeRemoteHome \|\| '\/'/)
+  // A failed probe is not final: it is retried on a backoff while the pane
+  // stays put, and again when the tab is activated, so a host that recovers
+  // lands on its login home without a tab switch.
+  assert.match(bundleSource, /const WORKBENCH_HOME_RETRY_MS = 2000/)
+  assert.match(bundleSource, /const WORKBENCH_HOME_PROBE_TIMEOUT_MS = 20000/)
+  assert.match(bundleSource, /const WORKBENCH_HOME_MAX_RETRY_MS = 60000/)
+  assert.match(bundleSource, /function homeRetryDelay\(failures\)/)
+  assert.match(bundleSource, /Math\.min\(WORKBENCH_HOME_RETRY_MS \* 2 \*\* \(count - 1\), WORKBENCH_HOME_MAX_RETRY_MS\)/)
+  assert.match(bundleSource, /const \[homeTick, setHomeTick\] = useState\(0\)/)
+  assert.match(bundleSource, /const homeFailuresRef = useRef\(\{\}\)/)
+  assert.match(bundleSource, /const known = remoteHomes\[ref\]/)
+  assert.match(bundleSource, /if \(known && !known\.failed\) return undefined/)
+  assert.match(bundleSource, /if \(homeProbesRef\.current\.has\(ref\)\) return undefined/)
+  assert.match(bundleSource, /< homeRetryDelay\(failures\)\) return undefined/)
+  // The open backoff only advances for a real failure, and a success clears it.
+  assert.match(bundleSource, /if \(outcome !== 'failed'\) return/)
+  assert.match(bundleSource, /homeFailuresRef\.current\[ref\] = \(homeFailuresRef\.current\[ref\] \|\| 0\) \+ 1/)
+  assert.match(bundleSource, /if \(outcome === 'home'\) delete homeFailuresRef\.current\[ref\]/)
+  assert.match(bundleSource, /setHomeTick\(\(count\) => count \+ 1\)/)
+  // A late success replaces the 5s client-side failure snapshot, never the
+  // other way around.
+  assert.match(bundleSource, /if \(prior && !prior\.failed\) return current/)
+  // The retry timer belongs to the pane that scheduled it.
+  assert.match(bundleSource, /alive = false; clearTimeout\(timer\); clearTimeout\(retryTimer\)/)
+  // A probe that never settles still counts as a failure, so the watchdog does
+  // not leave the pane parked on '/' without a retry scheduled.
+  assert.match(bundleSource, /const watchdog = setTimeout\(\(\) => \{\s*\n\s*if \(!outcome\) outcome = 'failed'\s*\n\s*finish\(\)/)
+  assert.match(bundleSource, /\}, \[activeId, tabs, homeTick\]\)/)
 })
 
 
