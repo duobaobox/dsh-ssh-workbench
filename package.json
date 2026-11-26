@@ -79,7 +79,8 @@
     "pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --ignore-scripts --pack-destination dist",
     "test:ssh": "node --import ./test/ssh.register.mjs test/ssh.integration.mjs",
     "test:ssh:sftp": "node --import ./test/ssh.register.mjs test/sftp.integration.mjs",
-    "bench": "node --import ./test/ssh.register.mjs test/bench/latency.mjs"
+    "bench": "node --import ./test/ssh.register.mjs test/bench/latency.mjs",
+    "test:ui": "node test/ui/smoke.mjs"
   },
   "license": "MIT",
   "keywords": [

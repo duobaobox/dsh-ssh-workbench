@@ -167,11 +167,14 @@ npm run pack
 ## 开发
 
 ```bash
-npm test             # 单元测试（无需网络或真实 SSH）
-npm run test:ssh     # SSH 传输集成（进程内 ssh2.Server）
+npm test              # 单元测试（无需网络或真实 SSH）
+npm run test:ssh      # SSH 传输集成（进程内 ssh2.Server）
 npm run test:ssh:sftp # SFTP 集成（进程内 ssh2.Server）
-npm run pack         # 打包到 dist/
+npm run test:ui       # 界面冒烟（需要本机运行中的 DSH Desktop）
+npm run pack          # 打包到 dist/
 ```
+
+`npm run test:ui` 用 Chrome DevTools Protocol 驱动真实窗口，覆盖文件面板的工具条顺序、列表/网格切换与偏好记忆、面包屑导航、网格缩略图与超限回退、确认弹窗按钮规格、预览与远程 home 解析。它需要 macOS + 已安装的 Chrome + 一个运行中的 DSH Desktop（脚本自行从 `~/.dsh/.credentials.yaml` 取浏览器会话凭据并探测端口），fixture 在 `$HOME` 下临时创建、跑完删除。可选环境变量：`DSH_UI_SERVER`（远程目标，默认 `aly`）、`DSH_UI_PORT`、`DSH_UI_HEADLESS=0` 显示窗口、`DSH_UI_KEEP=1` 保留 fixture 便于排查。
 
 更多文档：[快速上手](docs/quickstart.md) · [执行模型](docs/execution-model.md) · [架构说明](docs/architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md) · [更新日志](CHANGELOG.md)。
 

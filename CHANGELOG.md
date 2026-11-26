@@ -56,6 +56,19 @@
 - 大小写折叠只用于**比较**：`relativeToRoot` 返回的路径段保留用户/服务器写的原始大小写，否则 `C:\Users\Duobao` 的面包屑会显示成 `users\duobao`。
 - 新增 `test/path-helpers.test.js`：直接从 `lib/client.js` 抽取上述助手求值（不复制实现），覆盖 POSIX/盘符/UNC 三种绝对形态、分隔符与大小写归一、段感知包含判断、相对层级与目录名、返回段的大小写保留，以及 `joinSftpPath` 的六种根形态。
 
+### 修复（连接失败提示未本地化）
+
+- 断开或不可达的资源上新建终端时，ssh2 的原始报错 `Timed out while waiting for handshake` 会原样显示在中文界面里；现在这类握手/连接超时同样归入「无法连接该资源：…」，与 `ECONNREFUSED`、`EHOSTUNREACH`、`getaddrinfo` 等失败共用同一条本地化文案。
+- 新增 `test/workbench-errors.test.js`：从 bundle 中抽取 `workbenchTerminalOpenError` 求值，覆盖握手超时、套接字/DNS 失败、终端上限/未知资源/资源被禁用，以及未知错误保持原文不改写。
+
+### 新增（界面冒烟测试 `test/ui/`）
+
+- 新增 `npm run test:ui`：用 Chrome DevTools Protocol 驱动**真实 DSH 桌面窗口**做端到端冒烟，而不是断言 bundle 源码字符串。覆盖十个场景：工作台文件面板工具条顺序、远程面板视图切换位于「传输记录」之后、列表/网格切换与偏好持久化、面包屑进出目录、网格卡片悬浮操作、删除确认弹窗按钮规格、Markdown 预览、网格缩略图解码与超限回退、远程登录目录解析、远程网格缩略图。
+- 脚本自行完成认证与定位：从 `~/.dsh/.credentials.yaml` 读取 `client-connection/browser-session` 的 secret 现签 `dsh-auth-*` cookie，并通过 `lsof` 探测正在监听的 DSH 端口，无需手工登录或写死端口。
+- fixture 由脚本在 `$HOME` 下临时创建（PNG 用内置 zlib 手写编码，不引入依赖；超限样本用随机噪点保证真的超过 2 MiB 预算），跑完自动清理；`DSH_UI_KEEP=1` 可保留现场。
+- 每个场景开始前强制重载，避免工作台页签与目录状态跨场景泄漏；关闭浏览器前先导航到 `about:blank`，让页面 `pagehide` 里的 beacon 关掉本次打开的终端会话——否则每跑一次会泄漏一个 PTY，累计 12 次后宿主拒绝再开终端。
+- 环境变量：`DSH_UI_SERVER`（远程目标，默认 `aly`）、`DSH_UI_PORT`、`DSH_UI_HEADLESS=0`（显示窗口）、`DSH_UI_KEEP=1`（保留 fixture 与 profile）。
+
 ## [1.7.10] - 2026-11-14
 
 ### 修复（Windows 资源「测试连接」误报）
