@@ -61,13 +61,19 @@
 - 断开或不可达的资源上新建终端时，ssh2 的原始报错 `Timed out while waiting for handshake` 会原样显示在中文界面里；现在这类握手/连接超时同样归入「无法连接该资源：…」，与 `ECONNREFUSED`、`EHOSTUNREACH`、`getaddrinfo` 等失败共用同一条本地化文案。
 - 新增 `test/workbench-errors.test.js`：从 bundle 中抽取 `workbenchTerminalOpenError` 求值，覆盖握手超时、套接字/DNS 失败、终端上限/未知资源/资源被禁用，以及未知错误保持原文不改写。
 
+### 新增（终端打开过程可见）
+
+- 点「+」新建终端时，页签条右侧立刻出现一行进度提示：`正在连接 <资源名>…` / `正在打开本地终端…`，带小 spinner 与 `role="status"`（`aria-live="polite"`）。此前点击后界面毫无反应，而路由要等 ssh2 握手结束才返回——资源不可达时最久约 15 秒没有任何反馈，用户只能反复点击。
+- 客户端给 `/terminal/open` 加了 20 秒上限（比 `connectTimeoutMs` 的 15 秒稍宽）：超时后提示「连接 <资源名> 超时（20 秒），请检查网络或资源是否在线」，并撤销进度提示。若请求在放弃之后才姗姗返回并真的建好了会话，客户端会立刻把它关掉，不留在宿主里占终端槽位。
+- 进度提示用单调序号（`openSeqRef`）绑定本次打开，快速连点多个资源时不会被过期请求提前清掉。
+
 ### 新增（界面冒烟测试 `test/ui/`）
 
-- 新增 `npm run test:ui`：用 Chrome DevTools Protocol 驱动**真实 DSH 桌面窗口**做端到端冒烟，而不是断言 bundle 源码字符串。覆盖十个场景：工作台文件面板工具条顺序、远程面板视图切换位于「传输记录」之后、列表/网格切换与偏好持久化、面包屑进出目录、网格卡片悬浮操作、删除确认弹窗按钮规格、Markdown 预览、网格缩略图解码与超限回退、远程登录目录解析、远程网格缩略图。
+- 新增 `npm run test:ui`：用 Chrome DevTools Protocol 驱动**真实 DSH 桌面窗口**做端到端冒烟，而不是断言 bundle 源码字符串。覆盖十一个场景：工作台文件面板工具条顺序、远程面板视图切换位于「传输记录」之后、列表/网格切换与偏好持久化、面包屑进出目录、网格卡片悬浮操作、删除确认弹窗按钮规格、Markdown 预览、网格缩略图解码与超限回退、远程登录目录解析、远程网格缩略图，以及不可达资源的「连接中提示 + 超时文案」（需设 `DSH_UI_UNREACHABLE=<资源名>`，否则跳过）。
 - 脚本自行完成认证与定位：从 `~/.dsh/.credentials.yaml` 读取 `client-connection/browser-session` 的 secret 现签 `dsh-auth-*` cookie，并通过 `lsof` 探测正在监听的 DSH 端口，无需手工登录或写死端口。
 - fixture 由脚本在 `$HOME` 下临时创建（PNG 用内置 zlib 手写编码，不引入依赖；超限样本用随机噪点保证真的超过 2 MiB 预算），跑完自动清理；`DSH_UI_KEEP=1` 可保留现场。
 - 每个场景开始前强制重载，避免工作台页签与目录状态跨场景泄漏；关闭浏览器前先导航到 `about:blank`，让页面 `pagehide` 里的 beacon 关掉本次打开的终端会话——否则每跑一次会泄漏一个 PTY，累计 12 次后宿主拒绝再开终端。
-- 环境变量：`DSH_UI_SERVER`（远程目标，默认 `aly`）、`DSH_UI_PORT`、`DSH_UI_HEADLESS=0`（显示窗口）、`DSH_UI_KEEP=1`（保留 fixture 与 profile）。
+- 环境变量：`DSH_UI_SERVER`（远程目标，默认 `aly`）、`DSH_UI_UNREACHABLE`（不可达资源名，用于超时场景）、`DSH_UI_PORT`、`DSH_UI_HEADLESS=0`（显示窗口）、`DSH_UI_KEEP=1`（保留 fixture 与 profile）。
 
 ## [1.7.10] - 2026-11-14
 

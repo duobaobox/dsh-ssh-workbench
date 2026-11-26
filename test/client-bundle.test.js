@@ -414,6 +414,27 @@ test('workbench client fixes: preview, focus, active-tab polling, cleanup', () =
 })
 
 
+test('opening a terminal announces the attempt and bounds the wait', () => {
+  // The route answers only after the SSH handshake, so a dead resource left the
+  // click silent for the full connect timeout. The page now shows a pending row
+  // straight away and races the request against its own deadline.
+  assert.match(bundleSource, /const \[opening, setOpening\] = useState\(null\)/)
+  assert.match(bundleSource, /const WORKBENCH_OPEN_TIMEOUT_MS = 20000/)
+  assert.match(bundleSource, /setOpening\(\{ seq, label \}\)/)
+  assert.match(bundleSource, /const seq = openSeqRef\.current \+= 1/)
+  assert.match(bundleSource, /Promise\.race\(\[request, deadline\]\)/)
+  assert.match(bundleSource, /error\.code = 'WORKBENCH_OPEN_TIMEOUT'/)
+  // A session that lands after the page gave up must not leak a PTY slot.
+  assert.match(bundleSource, /if \(timedOut && lateSession\) workbenchCloseSession\(lateSession\)/)
+  // Localized copy plus the busy row itself.
+  assert.match(bundleSource, /'workbench\.connecting': '正在连接 \{name\}…'/)
+  assert.match(bundleSource, /'workbench\.connectingLocal': '正在打开本地终端…'/)
+  assert.match(bundleSource, /'workbench\.errConnectTimeout': '连接 \{name\} 超时（\{seconds\} 秒），请检查网络或资源是否在线'/)
+  assert.match(bundleSource, /'data-sdh-wb-opening': ''/)
+  assert.match(bundleSource, /t\('workbench\.connecting', \{ name: opening\.label \}\)/)
+  assert.match(bundleSource, /\.dsh-ssh-workbench-wb-opening\{/)
+})
+
 test('Windows local paths keep their separator in breadcrumbs and preview names', () => {
   // One path vocabulary for POSIX and Windows: detect the separator from the
   // root instead of assuming '/'.

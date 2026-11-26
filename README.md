@@ -174,7 +174,7 @@ npm run test:ui       # 界面冒烟（需要本机运行中的 DSH Desktop）
 npm run pack          # 打包到 dist/
 ```
 
-`npm run test:ui` 用 Chrome DevTools Protocol 驱动真实窗口，覆盖文件面板的工具条顺序、列表/网格切换与偏好记忆、面包屑导航、网格缩略图与超限回退、确认弹窗按钮规格、预览与远程 home 解析。它需要 macOS + 已安装的 Chrome + 一个运行中的 DSH Desktop（脚本自行从 `~/.dsh/.credentials.yaml` 取浏览器会话凭据并探测端口），fixture 在 `$HOME` 下临时创建、跑完删除。可选环境变量：`DSH_UI_SERVER`（远程目标，默认 `aly`）、`DSH_UI_PORT`、`DSH_UI_HEADLESS=0` 显示窗口、`DSH_UI_KEEP=1` 保留 fixture 便于排查。
+`npm run test:ui` 用 Chrome DevTools Protocol 驱动真实窗口，覆盖文件面板的工具条顺序、列表/网格切换与偏好记忆、面包屑导航、网格缩略图与超限回退、确认弹窗按钮规格、预览与远程 home 解析。它需要 macOS + 已安装的 Chrome + 一个运行中的 DSH Desktop（脚本自行从 `~/.dsh/.credentials.yaml` 取浏览器会话凭据并探测端口），fixture 在 `$HOME` 下临时创建、跑完删除。可选环境变量：`DSH_UI_SERVER`（远程目标，默认 `aly`）、`DSH_UI_UNREACHABLE`（一个当前不可达的资源名，用于跑「连接中提示 + 超时」场景；不设则跳过该场景）、`DSH_UI_PORT`、`DSH_UI_HEADLESS=0` 显示窗口、`DSH_UI_KEEP=1` 保留 fixture 便于排查。
 
 更多文档：[快速上手](docs/quickstart.md) · [执行模型](docs/execution-model.md) · [架构说明](docs/architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md) · [更新日志](CHANGELOG.md)。
 

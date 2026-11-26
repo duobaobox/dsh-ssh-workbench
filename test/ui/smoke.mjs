@@ -245,7 +245,13 @@ scenario('list and grid views switch and persist', async ({ page, fixture }) => 
 scenario('breadcrumbs walk into a directory and back', async ({ page, fixture }) => {
   await openWorkbench(page)
   await navigateTo(page, fixture.root)
-  const sub = (await entriesOf(page)).find((entry) => entry.type === 'dir')
+  // The path bar settles before the listing arrives, so scanning immediately
+  // can see an empty pane and report a missing fixture directory.
+  const sub = await waitFor(page, `(() => {
+    const rows = [...${pane().panel}.querySelectorAll('[data-sdh-files-row]')]
+    const dir = rows.find((node) => node.getAttribute('data-sdh-files-row') === 'dir')
+    return dir ? { name: dir.getAttribute('data-sdh-files-path').split(/[\\\\/]/).filter(Boolean).at(-1), path: dir.getAttribute('data-sdh-files-path'), type: 'dir' } : null
+  })()`, { label: 'fixture listing' })
   assert(sub, 'fixture has no directory to enter')
 
   await clickEntry(page, sub.path)
@@ -432,6 +438,61 @@ scenario('remote grid renders image thumbnails over SFTP', async ({ page, server
   })()`, { timeoutMs: 40000, label: 'remote thumbnail' })
   assert(thumb.src.startsWith('blob:'), `remote thumbnail is not a blob URL: ${thumb.src.slice(0, 40)}`)
   assert(thumb.width > 0 && thumb.height > 0, 'remote thumbnail decoded to zero size')
+})
+
+/**
+ * The "dead resource" scenario needs a target that really cannot be reached.
+ * Which server that is depends on the network the suite runs in, so it is opt-in
+ * through DSH_UI_UNREACHABLE=<name>; without it the scenario reports a skip.
+ */
+scenario('a dead resource shows progress and then a bounded timeout', async ({ page }) => {
+  const dead = process.env.DSH_UI_UNREACHABLE || ''
+  if (!dead) {
+    console.log('    (skipped: set DSH_UI_UNREACHABLE=<server> to run this one)')
+    return
+  }
+
+  await openWorkbench(page)
+  const tabsBefore = await evaluate(page, `document.querySelectorAll('.dsh-ssh-workbench-wb-tab').length`)
+
+  await click(page, '.dsh-ssh-workbench-wb-add[aria-haspopup="menu"]')
+  const point = await waitFor(page, `(() => {
+    const nodes = [...document.querySelectorAll('[role="menuitem"], .dsh-ssh-workbench-select-item')]
+    const node = nodes.find((entry) => entry.innerText.trim() === ${JSON.stringify(dead)})
+    if (!node) return null
+    const rect = node.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  })()`, { label: `menu entry ${dead}` })
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+
+  // First beat: the strip must acknowledge the click immediately, long before
+  // ssh2 gives up on the handshake (~15s).
+  const pending = await waitFor(page, `(() => {
+    const node = document.querySelector('[data-sdh-wb-opening]')
+    return node ? node.innerText.trim() : null
+  })()`, { timeoutMs: 3000, label: 'pending open indicator' })
+  assert(pending.includes(dead), `pending indicator does not name the target: ${pending}`)
+  const tabsDuring = await evaluate(page, `document.querySelectorAll('.dsh-ssh-workbench-wb-tab').length`)
+  assertEqual(tabsDuring, tabsBefore, 'a dead resource must not create a tab')
+
+  // Second beat: the wait ends with a localized message instead of silence.
+  // ssh2's own handshake deadline (~15s) usually beats the client's 20s budget,
+  // so either wording passes — one is "无法连接该资源：<detail>", the other is
+  // the client-side "连接 <name> 超时（20 秒）". The ssh2 detail stays inside the
+  // localized envelope on purpose (it helps when debugging a real host).
+  const alertText = await waitFor(page, `(() => {
+    const node = document.querySelector('[data-sdh-workbench-page] [role="alert"]')
+    return node && node.innerText.trim() ? node.innerText.trim() : null
+  })()`, { timeoutMs: 30000, label: 'open failure alert' })
+  assert(
+    /无法连接该资源/.test(alertText) || /连接 .* 超时/.test(alertText),
+    `open failure is not localized: ${alertText}`,
+  )
+
+  // And the pending indicator must be gone, or the strip would lie forever.
+  await waitFor(page, `!document.querySelector('[data-sdh-wb-opening]')`, { label: 'pending indicator cleared' })
 })
 
 // ── runner ─────────────────────────────────────────────────────────────────
