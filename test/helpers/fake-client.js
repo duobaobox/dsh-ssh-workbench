@@ -8,16 +8,20 @@ import { EventEmitter } from 'node:events'
 export class FakeClient extends EventEmitter {
   static instances = []
   static outputFor = null
+  static outputChunksFor = null
   static stderrFor = null
   static codeFor = null
+  static closeWithoutStatus = false
   static hangSftpWrites = false
   static hangSftpReads = false
   static sftpStatSize = null
   static reset() {
     FakeClient.instances = []
     FakeClient.outputFor = null
+    FakeClient.outputChunksFor = null
     FakeClient.stderrFor = null
     FakeClient.codeFor = null
+    FakeClient.closeWithoutStatus = false
     FakeClient.hangSftpWrites = false
     FakeClient.hangSftpReads = false
     FakeClient.sftpStatSize = null
@@ -81,8 +85,19 @@ export class FakeClient extends EventEmitter {
             : command === 'cmd.exe /c ver'
               ? 'Microsoft Windows [Version 10.0.26100.1]\r\n'
               : `out:${command}`
-        stream.emit('data', Buffer.from(text))
+        if (FakeClient.outputChunksFor) {
+          // Emit the payload as several data events so tests can split a
+          // multi-byte UTF-8 sequence across chunk boundaries.
+          for (const chunk of FakeClient.outputChunksFor(command)) stream.emit('data', chunk)
+        } else {
+          stream.emit('data', Buffer.from(text))
+        }
         if (FakeClient.stderrFor) stream.stderr.emit('data', Buffer.from(FakeClient.stderrFor(command)))
+        if (FakeClient.closeWithoutStatus) {
+          // A dropped channel: close arrives with no exit-status/exit-signal.
+          stream.emit('close', undefined, undefined)
+          return
+        }
         const code = FakeClient.codeFor ? FakeClient.codeFor(command) : 0
         stream.emit('close', code, undefined)
       })

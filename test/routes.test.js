@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 
-import { createRoutes, connectionRoute, FETCH_ROUTES } from '../lib/routes.js'
+import { createRoutes, connectionRoute, registerRoutes, FETCH_ROUTES } from '../lib/routes.js'
 import { normalizeServer } from '../lib/core/store.js'
 
 function makeRes() {
@@ -48,6 +48,7 @@ function makeDeps() {
     sftpHomeCalls: [],
     sftpHomeError: null,
     sftpErrors: {},
+    renameOptions: undefined,
   }
   const deps = {
     loadServers: () => state.servers,
@@ -91,9 +92,14 @@ function makeDeps() {
         if (state.sftpErrors.remove) throw state.sftpErrors.remove
         return { path: remotePath, removed: true }
       },
-      sftpRename: async (_server, fromPath, toPath) => {
+      sftpRename: async (_server, fromPath, toPath, options = {}) => {
         if (state.sftpErrors.rename) throw state.sftpErrors.rename
+        state.renameOptions = options
         return { from: fromPath, to: toPath }
+      },
+      sftpStat: async (_server, remotePath) => {
+        if (state.sftpErrors.stat) throw state.sftpErrors.stat
+        throw new Error(`no such file: ${remotePath}`)
       },
       sftpOpenWrite: async (_server, remotePath) => ({ session: 'w-1', path: remotePath }),
       sftpWriteChunk: async (session, offset, buffer) => ({ session, bytes: buffer.length, offset }),
@@ -838,4 +844,129 @@ test('session scope eviction never closes an adapter with an open transfer', asy
   } finally {
     await Promise.all(cwds.map((dir) => fsp.rm(dir, { recursive: true, force: true })))
   }
+})
+
+test('rename refuses an existing destination and only overwrites when asked', async () => {
+  const { deps, state } = makeDeps()
+  const handler = createRoutes(deps)
+  let statCalls = 0
+  deps.runtime.sftpStat = async (_server, remotePath) => {
+    statCalls += 1
+    return { path: remotePath, size: 5, type: remotePath === '/tmp/dir' ? 'dir' : 'file' }
+  }
+
+  const refused = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/rename', { ref: 'web-1', path: '/tmp/a', targetPath: '/tmp/b' })
+  assert.equal(refused.status, 409)
+  assert.equal(refused.json.ok, false)
+  assert.equal(refused.json.code, 'TARGET_EXISTS')
+  assert.equal(refused.json.targetType, 'file')
+  assert.match(refused.json.error, /destination already exists: \/tmp\/b/)
+  assert.equal(state.renameOptions, undefined, 'sftpRename must not run before the overwrite decision')
+
+  const dirRefused = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/rename', { ref: 'web-1', path: '/tmp/a', targetPath: '/tmp/dir' })
+  assert.equal(dirRefused.status, 409)
+  assert.equal(dirRefused.json.code, 'TARGET_EXISTS')
+  assert.equal(dirRefused.json.targetType, 'dir')
+  assert.match(dirRefused.json.error, /and is a directory/)
+
+  const done = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/rename', { ref: 'web-1', path: '/tmp/a', targetPath: '/tmp/b', overwrite: true })
+  assert.equal(done.status, 200)
+  assert.deepEqual(state.renameOptions, { overwrite: true }, 'the overwrite flag must reach the runtime')
+  assert.equal(statCalls, 2, 'the overwrite path skips the destination pre-check')
+})
+
+test('a missing destination still renames with no overwrite flag', async () => {
+  const { deps, state } = makeDeps()
+  const handler = createRoutes(deps)
+
+  const done = await call(handler, 'POST', '/dsh-ssh-workbench/sftp/rename', { ref: 'web-1', path: '/tmp/a', targetPath: '/tmp/b' })
+  assert.equal(done.status, 200)
+  assert.deepEqual(state.renameOptions, { overwrite: false })
+})
+
+test('server create and update refuse duplicate names', async () => {
+  const { deps, state } = makeDeps()
+  const handler = createRoutes(deps)
+
+  const created = await call(handler, 'POST', '/dsh-ssh-workbench/server/create', { record: { name: 'web-2', host: '10.0.0.9', authRef: { type: 'sshKey', path: '~/.ssh/id_ed25519' } } })
+  assert.equal(created.status, 200)
+
+  const duplicate = await call(handler, 'POST', '/dsh-ssh-workbench/server/create', { record: { name: 'web-1', host: '10.0.0.99', authRef: { type: 'sshKey', path: '~/.ssh/id_ed25519' } } })
+  assert.equal(duplicate.status, 409)
+  assert.equal(duplicate.json.code, 'NAME_EXISTS')
+  assert.equal(state.servers.length, 2, 'the duplicate record must not be saved')
+
+  const created2 = await call(handler, 'POST', '/dsh-ssh-workbench/server/create', { record: { name: ' web-1 ', host: '10.0.0.99', authRef: { type: 'sshKey', path: '~/.ssh/id_ed25519' } } })
+  assert.equal(created2.status, 409, 'a whitespace-padded duplicate name is still a duplicate')
+
+  const target = state.servers.find((server) => server.name === 'web-2')
+  const renamed = await call(handler, 'POST', '/dsh-ssh-workbench/server/update', { ref: target.id, patch: { name: 'web-1' } })
+  assert.equal(renamed.status, 409)
+  assert.equal(renamed.json.code, 'NAME_EXISTS')
+
+  const unique = await call(handler, 'POST', '/dsh-ssh-workbench/server/update', { ref: target.id, patch: { name: 'web-2b' } })
+  assert.equal(unique.status, 200)
+})
+
+test('the web carrier fence fails closed without the connection service', async () => {
+  const { deps } = makeDeps()
+  const handler = createRoutes(deps)
+  const registered = []
+  const ctx = {
+    get: () => undefined,
+    inject(names, fn) {
+      if (!names.includes('webServer')) return
+      fn({
+        get: (name) => (name === 'webServer' ? { register: (route) => registered.push(route) } : undefined),
+        effect: (apply) => apply(),
+      })
+    },
+  }
+  registerRoutes(ctx, handler)
+
+  const res = makeRes()
+  await registered[0].handler(makeReq('GET', '/dsh-ssh-workbench/servers'), res)
+  assert.equal(res.statusCode, 503)
+  assert.equal(JSON.parse(res.body).code, 'FENCE_UNAVAILABLE')
+})
+
+test('the web carrier fence honors the connection rejection verdict', async () => {
+  const { deps } = makeDeps()
+  const handler = createRoutes(deps)
+  const registered = []
+  const verdicts = [401, undefined]
+  const ctx = {
+    get: (name) => (name === 'connection' ? { requestRejection: () => verdicts.shift() } : undefined),
+    inject(names, fn) {
+      if (!names.includes('webServer')) return
+      fn({
+        get: (name) => (name === 'webServer' ? { register: (route) => registered.push(route) } : undefined),
+        effect: (apply) => apply(),
+      })
+    },
+  }
+  registerRoutes(ctx, handler)
+
+  const rejected = makeRes()
+  await registered[0].handler(makeReq('GET', '/dsh-ssh-workbench/servers'), rejected)
+  assert.equal(rejected.statusCode, 401)
+  assert.equal(rejected.body, 'unauthorized')
+
+  const passed = makeRes()
+  await registered[0].handler(makeReq('GET', '/dsh-ssh-workbench/servers'), passed)
+  assert.equal(passed.statusCode, 200)
+  assert.equal(JSON.parse(passed.body).servers.length, 1)
+})
+
+test('oversized request bodies get a real 413 instead of a connection reset', async () => {
+  const { deps } = makeDeps()
+  const handler = createRoutes(deps)
+  const req = Readable.from([Buffer.alloc(9 * 1024 * 1024)])
+  req.method = 'POST'
+  req.url = '/dsh-ssh-workbench/sftp/list'
+  req.headers = { host: '127.0.0.1:61019' }
+  const res = makeRes()
+  await handler(req, res)
+  assert.equal(res.statusCode, 413)
+  assert.equal(JSON.parse(res.body).error, 'request body too large')
 })

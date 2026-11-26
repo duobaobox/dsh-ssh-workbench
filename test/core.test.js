@@ -255,3 +255,40 @@ test('facts parser reads marker sections', () => {
   assert.match(facts.rootDisk, /\/dev\/vda1/)
   assert.equal(facts.platform, 'posix')
 })
+
+test('a corrupt secrets key fails loud instead of silently rotating', () => {
+  const dir = tmpDir()
+  const keyFile = path.join(dir, 'secrets.key')
+  const file = path.join(dir, 'secrets.json')
+
+  // First run stores a secret under a fresh key.
+  const seeded = createSecretStore({ file, keyFile })
+  seeded.set('server:x:password', 'hunter2')
+
+  // A truncated/malformed key must never be replaced with a new one: that
+  // would silently re-encrypt and mask the loss of the old key material.
+  fs.writeFileSync(keyFile, 'not-base64-!!!')
+  const broken = createSecretStore({ file, keyFile })
+  assert.throws(() => broken.get('server:x:password'), (error) => {
+    assert.match(error.message, /secrets\.key/)
+    assert.match(error.message, /move the file aside|reset/i)
+    return true
+  })
+
+  // An unreadable key (permissions) must fail the same way, not rotate.
+  fs.writeFileSync(keyFile, Buffer.alloc(32).toString('base64'))
+  fs.chmodSync(keyFile, 0o000)
+  const denied = createSecretStore({ file, keyFile })
+  assert.throws(() => denied.get('server:x:password'), (error) => {
+    assert.match(error.message, /secrets\.key/)
+    return true
+  })
+  fs.chmodSync(keyFile, 0o600)
+
+  // A missing key is the only case that legitimately generates a new one.
+  // The old entry stays present in the document but is undecryptable.
+  fs.rmSync(keyFile)
+  const fresh = createSecretStore({ file, keyFile })
+  assert.equal(fresh.get('server:x:password'), undefined)
+  assert.equal(fresh.has('server:x:password'), true, 'presence is reported; only decryption is impossible')
+})

@@ -4,6 +4,44 @@
 
 > 产品对外名称：**SSH Workbench / 远程工作台**（v1.6.4 起统一）。包名 `dsh-ssh-workbench`、数据目录 `~/.dsh/ssh-workbench`。历史条目中的旧标识已统一为当前名称，便于检索。
 
+## [1.7.12] - 2026-11-26
+
+本版本落实 `docs/review-2026-11-26.md` 的 P0 与全部 P1 修复（数据完整性、执行语义、审批围栏、PowerShell 黑名单），并完成可快赢的 P2 项。
+
+### 修复（数据完整性）
+
+- **`remote_edit` 不再吞 `$` 替换序列**：旧实现把 `oldText/newText` 直接传给 `String.replace`，`$$`、`$&`、`` $` ``、`$'` 会被解释成别的内容并静默写坏文件；现改用函数替换器，`newText` 永远按字面写入。
+- **覆盖写入有明确的原子性语义**：OpenSSH 的标准 SFTP rename 在目标已存在时拒绝，旧实现的「临时文件 + rename」会退化为直接截断写（`remote_edit` 目标必存在，几乎总走这条路）。现改为：优先使用服务器广告的 `posix-rename@openssh.com` 原子覆盖；无该扩展时执行「备份-替换」舞步（旧目标移作 `.sdh-bak-*` 备份、新文件入位、成功后清备份、失败时回滚原目标），并在返回值注明 `atomic:false`/`backup-replace`；Windows 目标与无 rename 支持的运行时仍直写并如实注明。
+- **上传覆盖不再有「先删后挪」空窗**：旧流程覆盖上传时先 `remove` 目标再 `rename` 临时分片，rename 一旦失败原文件已经没了；现改为单次 `rename` 携带 `overwrite` 标志，续传流程同样收敛为单次覆盖改名。
+- **远程文件重命名不再依赖服务器语义**：`/sftp/rename` 增加目标存在预检，目标已存在时返回 `409 TARGET_EXISTS`（附 `targetType`）；客户端弹「覆盖确认」后再带 `overwrite:true` 重发；目标是目录时始终拒绝。此前部分服务器会静默覆盖、OpenSSH 则直接报错，行为不可预测。
+- **纳管资源重名防护**：`/server/create` 与 `/server/update` 对重名返回 `409 NAME_EXISTS`，不再默默追加一条与现有资源同名的记录（同名会让 `@引用`/`server` 参数静默绑定到第一条）。
+
+### 修复（执行与编码语义）
+
+- **无 exit-status 的通道关闭不再视为成功**：旧实现把「连接断了但没收到退出码」当 exit 0 处理，写命令可能在结果未知时被报告为成功；现标记 `outcome:'failed'`、附 `note`（channel closed without an exit status）与 `errorCode EXEC_FAILED`。
+- **输出捕获按字节且保 UTF-8 完整**：stdout/stderr 捕获改为字节级 Buffer 窗口，SSH 分块切断多字节字符不再产生 U+FFFD；`maxOutputBytes`/`maxStderrBytes`/批量预算现在真正按字节计（此前按 UTF-16 码元，中文输出可超预算约 3 倍）。
+- **远端 `timeout` deadline 早于客户端取消**：包装秒数改为 `ceil((timeoutMs-1500)/1000)`，远端 `timeout` 先触发并把退出码 124 映射为 `timeout` 结果，而不是客户端先到点强杀、远端进程继续跑。
+- **`withSftp` 超时不再提前释放通道**：超时后等待滞留 handler 结算才释放通道槽，滞留操作不会与下一个排队操作在同一连接上竞速。
+
+### 修复（安全与边界）
+
+- **Web 载体审批围栏 fail-closed**：`registerRoutes` 在 connection 服务缺失或无 `requestRejection` 时返回 `503 FENCE_UNAVAILABLE`，不再静默放行（Desktop Connection Fetch 载体本就按会话管控，不受影响）。
+- **PowerShell 根删除黑名单可挡管道与通配**：旧规则按 `|` 切分语句导致 `Get-ChildItem C:\ -Recurse -Force | Remove-Item -Recurse -Force`、`rm -r -fo C:\*`、`del /s /q C:\*` 全部放行；现按整条管道判定「删除 cmdlet + 递归标志 + 根目标」三条件，通配根、`-Path` 参数形式与 `ri`/`rd` 等别名一并覆盖；无递归标志的普通管道删除仍放行。
+- **secrets 密钥损坏不再静默轮换**：密钥文件存在但不可读/非 32 字节时抛出带修复指引的错误，不再悄悄生成新密钥把旧密文变成永久不可解（仅文件缺失时才生成新密钥）。
+- **后台日志目录收紧为 0700**：远端 `nohup` 日志目录创建成功后 `chmod 700`（回退 `/tmp` 的分支不受影响），避免其他本地账号枚举日志。
+
+### 修复（发布链路）
+
+- **SSH 集成测试自 v1.7.10 起必红的问题**：测试内嵌 ssh2 服务器的 exec fixture 对探针命令返回 `hello uname -s`，无法通过 v1.7.10 引入的 `dialectFromProbe` 校验；fixture 现对 `uname -s` / `cmd.exe /c ver` 返回真实探针输出，`npm run test:ssh` 恢复通过（P0）。
+- **SFTP 集成 fixture 改为 OpenSSH 语义**：RENAME handler 在目标存在时返回 FAILURE（此前无条件覆盖，掩盖了真实服务器的拒绝行为），并新增覆盖写断言。
+
+### 变更（内部质量）
+
+- `errorBody` 在 SshError 时附带 `code`/`fingerprint`，客户端 `api()` 错误对象附带 `code`/`fingerprint`/`status`/`targetType`，结构化处理取代解析本地化文案。
+- 目录列表缓存按「远程服务器 id / 本地适配器实例」分作用域，会话级本地文件页不再共享 `__local__` 单一缓存键；超过 8 MiB 的请求体现在能收到真正的 413 JSON 而不是连接重置。
+- `publicConfig` 补齐 `poolMaxServers`/`maxChannelsPerServer`/`localRoot`；测试桩记录 schema 默认值，`APPLY_DEFAULTS` 与 `Config` schema 的 25 个默认值有逐键 parity 测试守护。
+- 单元测试 272 → 287：新增字节捕获/UTF-8 边界、无退出码失败、withSftp 通道持有、rename 409/覆盖、重名 409、围栏 503、413 排水、secrets 坏密钥、APPLY_DEFAULTS parity、上传/重命名源码断言。
+
 ## [1.7.11] - 2026-11-25
 
 ### 新增（文件列表 / 网格视图切换）

@@ -76,6 +76,18 @@ const server = new ssh2.Server({ hostKeys: [privateKey] }, (client) => {
           stream.end()
           return
         }
+        // Dialect probes: broker.test() rejects a probe whose output is not a
+        // recognizable platform name, so answer the real probe commands.
+        if (command.includes('uname -s')) {
+          stream.exit(0)
+          stream.end('Linux\n')
+          return
+        }
+        if (command.includes('cmd.exe /c ver')) {
+          stream.exit(0)
+          stream.end('Microsoft Windows [Version 10.0.17763.1]\n')
+          return
+        }
         stream.exit(0)
         stream.end(`hello ${command}\n`)
       })

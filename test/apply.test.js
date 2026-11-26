@@ -12,6 +12,29 @@ process.env.DSH_SSH_WORKBENCH_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-s
 const plugin = await import('../lib/index.js')
 const { publicConfig } = plugin
 
+// The hand-mirrored APPLY_DEFAULTS literal in lib/index.js is the source the
+// plugin actually applies; drift between it and the Config schema defaults
+// would silently change behavior. The schemastery test stub records every
+// `.default(v)` so this comparison is exact.
+test('APPLY_DEFAULTS stays in sync with the Config schema defaults', () => {
+  const schemaDefaults = {}
+  for (const [key, node] of Object.entries(plugin.Config.schema ?? {})) {
+    if (node?.__default !== undefined) schemaDefaults[key] = node.__default
+  }
+  assert.deepEqual(
+    Object.keys(schemaDefaults).sort(),
+    Object.keys(plugin.APPLY_DEFAULTS).sort(),
+    'APPLY_DEFAULTS and the Config schema declare different key sets',
+  )
+  for (const [key, value] of Object.entries(plugin.APPLY_DEFAULTS)) {
+    assert.equal(
+      value,
+      schemaDefaults[key],
+      `default drift for "${key}": Config schema says ${JSON.stringify(schemaDefaults[key])}`,
+    )
+  }
+})
+
 const SERVERS = [
   { id: 'srv_1', name: 'web-1', host: '10.0.0.5', port: 22, username: 'root', platform: 'posix', enabled: true, tags: [], facts: {} },
   { id: 'srv_2', name: 'web-2', host: '10.0.0.6', port: 22, username: 'root', platform: 'posix', enabled: false, tags: [], facts: {} },

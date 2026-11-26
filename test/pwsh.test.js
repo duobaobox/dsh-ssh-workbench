@@ -246,10 +246,27 @@ test('the PowerShell blacklist blocks disk destruction and allows reads', () => 
     'vssadmin delete shadows /all',
     'Remove-Item C:\\Windows -Recurse -Force',
     'rm -r C:\\ -Force',
+    // Pipeline-shaped root deletes: the root arrives in an earlier stage, the
+    // delete cmdlet in the last one. Rules must see the whole pipeline.
+    'Get-ChildItem C:\\ -Recurse -Force | Remove-Item -Recurse -Force',
+    'Get-ChildItem -Path C:\\ -Recurse | Where-Object Name -like "*.log" | Remove-Item -Recurse -Force',
+    // Wildcard roots and flags written cmd.exe-style.
+    'rm -r -fo C:\\*',
+    'del /s /q C:\\*',
+    // Parameterized path form and the `ri` alias.
+    'Remove-Item -Path C:\\ -Recurse -Force',
+    'ri -r c:\\users',
   ]) {
     assert.equal(classifyPowerShellCommand(command).decision, 'deny', command)
   }
-  for (const command of ['Get-ChildItem C:\\', 'Get-Volume', 'Write-Output ok', 'Remove-Item .\\tmp.log -Force']) {
+  for (const command of [
+    'Get-ChildItem C:\\',
+    'Get-Volume',
+    'Write-Output ok',
+    'Remove-Item .\\tmp.log -Force',
+    // No recursion flag anywhere in the pipeline: not a root wipe.
+    'Get-ChildItem C:\\Logs | Remove-Item',
+  ]) {
     assert.equal(classifyPowerShellCommand(command).decision, 'allow', command)
   }
 })

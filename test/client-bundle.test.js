@@ -706,3 +706,35 @@ test('grid tiles lazily load real image thumbnails', () => {
   assert.ok(listRow, 'renderListRow snippet found')
   assert.doesNotMatch(listRow[0], /data-sdh-thumb-path|tile-thumb/)
 })
+
+test('upload finalize renames once with an overwrite flag, never remove-then-rename', () => {
+  // The old flow removed the destination before moving the part into place:
+  // if the rename then failed, the original was already gone.
+  const start = bundleSource.indexOf('await filesPost(\'/sftp/close-write\', { session })')
+  const end = bundleSource.indexOf('reserved.add(target.name)', start)
+  assert.ok(start >= 0 && end > start)
+  const finalize = bundleSource.slice(start, end)
+  assert.match(finalize, /filesPost\('\/sftp\/rename', \{ ref: server, path: partPath, targetPath, overwrite: target\.overwrite === true \}\)/)
+  assert.doesNotMatch(finalize, /filesPost\('\/sftp\/remove'/)
+  // Resumed uploads always land on their original target.
+  assert.match(bundleSource, /filesPost\('\/sftp\/rename', \{ ref: server, path: record\.partPath, targetPath: record\.targetPath, overwrite: true \}\)/)
+})
+
+test('rename collisions ask before overwriting, and api errors carry codes', () => {
+  // api() surfaces the route's structured error fields.
+  assert.match(bundleSource, /if \(body\.code\) error\.code = body\.code/)
+  assert.match(bundleSource, /function codeOf\(error\)/)
+  // A rename onto an existing file stops for confirmation instead of
+  // relying on server-specific rename semantics.
+  const start = bundleSource.indexOf('const submitRename = async () => {')
+  const end = bundleSource.indexOf('const removeRecursive = async', start)
+  assert.ok(start >= 0 && end > start)
+  const renameFlow = bundleSource.slice(start, end)
+  assert.match(renameFlow, /codeOf\(cause\) === 'TARGET_EXISTS' && cause\.targetType !== 'dir'/)
+  assert.match(renameFlow, /setRenameOverwrite\(\{ entry, targetPath \}\)/)
+  assert.match(renameFlow, /targetPath: pending\.targetPath, overwrite: true/)
+  // The confirmation modal reuses the conflict-overwrite button copy.
+  assert.match(bundleSource, /name: 'files-rename-overwrite'/)
+  assert.match(bundleSource, /onClick: submitRenameOverwrite/)
+  assert.match(bundleSource, /'files\.overwritePrompt':/)
+})

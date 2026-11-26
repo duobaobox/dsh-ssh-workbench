@@ -202,3 +202,74 @@ test('broker closeAll ends every pooled client', async () => {
   await broker.closeAll()
   assert.equal(FakeClient.instances.every((client) => client.ended), true)
 })
+
+test('a channel close without an exit status is a failure, not success', async () => {
+  const { broker } = makeBroker()
+  FakeClient.closeWithoutStatus = true
+  const result = await broker.exec(server, 'systemctl restart nginx', { readOnly: false })
+  assert.equal(result.outcome, 'failed')
+  assert.equal(result.exitCode, null)
+  assert.equal(result.errorCode, 'EXEC_FAILED')
+  assert.match(result.note, /without an exit status/)
+  assert.equal(typeof result.suggestedAction, 'string')
+  await broker.closeAll()
+})
+
+test('capture keeps multi-byte UTF-8 intact across chunk boundaries', async () => {
+  const { broker } = makeBroker()
+  const bytes = Buffer.from('你好世界'.repeat(20))
+  // Split inside a character: bytes 1..3 of 你 are continuation bytes.
+  FakeClient.outputChunksFor = () => [bytes.subarray(0, 1), bytes.subarray(1, 5), bytes.subarray(5)]
+  const result = await broker.exec(server, 'echo zh', { cap: 4096 })
+  assert.equal(result.outcome, 'success')
+  assert.equal(result.stdout, '你好世界'.repeat(20))
+  await broker.closeAll()
+})
+
+test('capture truncation cuts on UTF-8 lead-byte boundaries without U+FFFD', async () => {
+  const { broker } = makeBroker()
+  FakeClient.outputChunksFor = () => [Buffer.from('你好世界hello')]
+  const cut = await broker.exec(server, 'echo zh2', { cap: 5 })
+  assert.equal(cut.truncated.stdout, true)
+  assert.ok(!cut.stdout.includes('\uFFFD'), 'a cut sequence must not surface as U+FFFD')
+  assert.ok(!cut.stdout.includes('hello'), 'a 5-byte cap cannot keep the ASCII tail of an 18-byte payload')
+  assert.match(cut.stdout, /truncated \d+ bytes/)
+  await broker.closeAll()
+})
+
+test('a byte cap counts bytes, not UTF-16 code units', async () => {
+  const { broker } = makeBroker()
+  // 600 chars of CJK = 1800 bytes; the old UTF-16 accounting let through ~3x.
+  const payload = '汉'.repeat(600)
+  FakeClient.outputFor = () => payload
+  const result = await broker.exec(server, 'echo zh3', { cap: 300 })
+  assert.equal(result.truncated.stdout, true)
+  const renderedBytes = Buffer.byteLength(result.stdout.replace(/\n/g, ''), 'utf8')
+  assert.ok(renderedBytes < 400, 'the kept head+tail must stay near the byte cap')
+  await broker.closeAll()
+})
+
+test('withSftp holds the channel until a timed-out handler settles', async () => {
+  const { broker } = makeBroker({ sftpTimeoutMs: 50, maxChannelsPerServer: 1 })
+  let settle
+  const gate = new Promise((resolve) => { settle = resolve })
+  const first = broker.withSftp(server, async () => {
+    await gate
+    return 'late'
+  })
+  await assert.rejects(first, (error) => error.code === 'TIMEOUT')
+
+  // The zombie still owns the only channel slot; a queued call must not
+  // interleave with it.
+  let entered = false
+  const second = broker.withSftp(server, async () => {
+    entered = true
+    return 'second'
+  })
+  await sleep(80)
+  assert.equal(entered, false, 'the channel slot stays held while the zombie runs')
+
+  settle()
+  assert.equal(await second, 'second', 'the queued call enters only after the release')
+  await broker.closeAll()
+})

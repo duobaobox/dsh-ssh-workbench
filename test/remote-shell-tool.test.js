@@ -175,7 +175,9 @@ test('the remote timeout wrapper uses the probed capability', async () => {
     },
   })
   const result = await h.tool.execute({ server: 'web-1', command: 'sleep 99', timeoutMs: 3000 }, h.exec())
-  assert.match(h.execCalls[0].command, /^timeout -k 5 3 /)
+  // ceil((3000 - 1500)/1000): the remote deadline wins the race against the
+  // broker's client-side timer at 3000ms.
+  assert.match(h.execCalls[0].command, /^timeout -k 5 2 /)
   assert.match(result.text, /outcome: timed out/)
   assert.match(result.text, /\[remote\] timeout/)
 })

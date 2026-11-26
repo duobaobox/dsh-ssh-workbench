@@ -88,7 +88,9 @@ test('each task runs on its own explicit server and results keep task order', as
   assert.equal(h.calls.length, 2)
   const posix = h.calls.find((call) => call.server.name === 'web-1')
   const windows = h.calls.find((call) => call.server.name === 'winbox')
-  assert.match(posix.command, /^timeout -k 5 1\.5 '\/bin\/bash' -c /)
+  // Batch tasks shrink the per-task deadline; the wrapper gets a whole second
+  // that still fires before the client's 1500ms timer.
+  assert.match(posix.command, /^timeout -k 5 1 '\/bin\/bash' -c /)
   assert.match(posix.command, /cd -- "\$HOME" && uname -s/)
   assert.match(windows.command, /^powershell\.exe -NoProfile -NonInteractive -EncodedCommand /)
   assert.equal(posix.options.timeoutMs, 1500)

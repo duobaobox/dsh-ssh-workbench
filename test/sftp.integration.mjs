@@ -153,6 +153,11 @@ const server = new ssh2.Server({ hostKeys: [privateKey] }, (client) => {
         sftp.on('RENAME', (reqid, from, to) => {
           const source = normalizePath(from)
           const target = normalizePath(to)
+          // OpenSSH semantics: SSH_FXP_RENAME refuses when the target exists.
+          if (files.has(target) || dirs.has(target)) {
+            sftp.status(reqid, STATUS.FAILURE)
+            return
+          }
           if (files.has(source)) {
             files.set(target, files.get(source))
             files.delete(source)
@@ -230,6 +235,19 @@ await runtime.sftpRename(target, '/tmp/a.txt', '/tmp/b.txt')
 const renamed = await runtime.sftpRead(target, '/tmp/b.txt')
 results.renamed = renamed.content
 assert.equal(renamed.content, 'hello sftp')
+
+// OpenSSH-style servers refuse rename onto an existing target; the overwrite
+// variant must replace the target without losing it on failure.
+await runtime.sftpWrite(target, '/tmp/a.txt', 'newer')
+await assert.rejects(() => runtime.sftpRename(target, '/tmp/a.txt', '/tmp/b.txt'))
+const overwritten = await runtime.sftpRename(target, '/tmp/a.txt', '/tmp/b.txt', { overwrite: true })
+results.overwrite = { method: overwritten.method, atomic: overwritten.atomic, fallback: overwritten.fallback }
+assert.equal(overwritten.method, 'backup-replace')
+assert.equal(overwritten.atomic, false)
+const afterOverwrite = await runtime.sftpRead(target, '/tmp/b.txt')
+assert.equal(afterOverwrite.content, 'newer')
+const backupEntries = await runtime.sftpList(target, '/tmp')
+assert.ok(!backupEntries.some((entry) => entry.name.includes('.sdh-bak-')), 'backup must be cleaned up')
 
 // chunked transfer sessions: out-of-order writes by offset, then read chunks
 const writeSession = await runtime.sftpOpenWrite(target, '/tmp/chunk.bin', true)

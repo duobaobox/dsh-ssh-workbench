@@ -23,7 +23,7 @@ test('buildPosixBackgroundCommand detaches through sh -c + nohup and prints mark
   const command = buildPosixBackgroundCommand("cd -- '/srv/app' && npm run dev")
   assert.match(command, /^sh -c '/)
   assert.match(command, /LOG_DIR=\$\{DSH_SSH_WORKBENCH_LOG_DIR:-\$HOME\/\.dsh\/ssh-workbench\/logs\}/)
-  assert.match(command, /mkdir -p "\$LOG_DIR" 2>\/dev\/null \|\| LOG_DIR=\/tmp/)
+  assert.match(command, /if ! mkdir -p "\$LOG_DIR" 2>\/dev\/null; then LOG_DIR=\/tmp; else chmod 700 "\$LOG_DIR" 2>\/dev\/null \|\| true; fi/)
   assert.match(command, /mktemp "\$LOG_DIR\/dsh-ssh-workbench-bg\.XXXXXX"/)
   assert.match(command, /nohup "\$\{SHELL:-\/bin\/sh\}" -lc/)
   assert.match(command, /__SDH_BG_PID__\$!/)
