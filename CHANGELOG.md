@@ -27,6 +27,7 @@
 
 ### 内部
 
+- **`withSftp` 的超时定时器改为 ref'd**：该定时器就是超时保证本身——unref 时，宿主事件循环一旦空闲，进程会先于超时 reject 退出，操作被静默丢弃（Node 22 测试运行器上表现为测试挂起）。`finally` 中的 `clearTimeout` 保证它不会超出调用生命期。
 - 单元测试 287 → 294（主机密钥双语义、本地会话逐出/未知关闭 404、glob 截断、grep stderr、readTextFile 故障、verifyStatus）。
 
 ## [1.7.12] - 2026-11-26
