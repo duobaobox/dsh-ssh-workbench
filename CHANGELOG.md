@@ -4,6 +4,20 @@
 
 > 产品对外名称：**SSH Workbench / 远程工作台**（v1.6.4 起统一）。包名 `dsh-ssh-workbench`、数据目录 `~/.dsh/ssh-workbench`。历史条目中的旧标识已统一为当前名称，便于检索。
 
+## [1.7.14] - 2026-11-27
+
+### 新增（远程文件引用自动带目标）
+
+- 远程文件面板/工作台文件行点 `@` 时，引用从裸路径 `@/root/a.png` 改为**带资源名**的 `@aly:/root/a.png`；引用 chip 显示 `aly:a.png`（目录为 `aly:logs/`），Toast 也显示资源名。模型收到的就是带目标的文本，可直接调用 `remote_read({ server: "aly", path: "/root/a.png" })` / `remote_glob` / `remote_grep`，不再需要逐台探测“这个文件在哪台机器”。
+- 路径含空格时整体加引号：`@"aly:/root/my file.png"`；远程目录没有本地补全可驱动，引号会闭合（本地目录仍保留 DSH 原生的“引号不闭合以便逐级补全”行为）。
+- 远程面板尚未选资源时，`@` 不会插入 `@:/path` 这种无目标引用，而是提示“请先选择一个远程资源，再引用远程文件”。
+- `managed-context` 每轮注入的资源规则新增一条：`@<server>:<path>` 表示该资源上的远程文件，应使用 `remote_*` 文件工具而不是原生本地工具；`extractServerMentions` 已能把 `@aly:/root/x` 识别为对 `aly` 的提及（`:` 是合法边界）。
+- 本地文件引用保持原样（`@<路径>`）；模型上下文中的资源清单与“不确定就问”的规则不变。
+
+### 内部
+
+- 新增 `test/remote-mention.test.js`（从 bundle 抽取 `fileMentionText` / `fileReference` 求值，覆盖 POSIX/Windows 路径、空格引号、目录闭合、非法字符、chip/clipboard 字段）；`mentions` 与 `managed-context` 测试补充 server-qualified 引用用例；单元测试 294 → 298。
+
 ## [1.7.13] - 2026-11-26
 
 本版本是 review 收尾批次：按 ROI 完成剩余的高价值小项（Then 阶段的 3/6/7 前半与快赢杂项），对齐安全文档，并把发布链路固化进 CI。它是 1.7.12 之后的正式版。

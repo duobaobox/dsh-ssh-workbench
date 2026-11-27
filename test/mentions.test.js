@@ -49,6 +49,10 @@ test('extractServerMentions matches names and ids case-insensitively', () => {
   assert.deepEqual(extractServerMentions('mail ops@example.com', SERVERS), [], 'email addresses are not mentions')
   assert.deepEqual(extractServerMentions('(@web-1)', SERVERS).map((s) => s.name), ['web-1'])
   assert.deepEqual(extractServerMentions('看下@web-1', SERVERS).map((s) => s.name), ['web-1'], 'CJK text before @ is a boundary')
+  // Server-qualified remote file references: `@web-1:/root/a.png` still names
+  // the resource (the colon is a valid mention boundary).
+  assert.deepEqual(extractServerMentions('@web-1:/root/a.png 是什么', SERVERS).map((s) => s.name), ['web-1'])
+  assert.deepEqual(extractServerMentions('@winbox:C:/Users/a b.png', SERVERS).map((s) => s.name), ['winbox'])
 })
 
 test('non-ASCII server names can be mentioned too', () => {

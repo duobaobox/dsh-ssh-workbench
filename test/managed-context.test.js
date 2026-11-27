@@ -67,6 +67,9 @@ test('renderManagedContext lists inventory and explicit-target tools', () => {
   assert.match(text, /remote_bash\(\{ server: "<name>", command:/)
   assert.match(text, /remote_pwsh/)
   assert.match(text, /remote_exec\(\{ tasks:/)
+  assert.match(text, /Remote files: remote_read\(\{ server, path, maxBytes\? \}\)/)
+  assert.match(text, /@<server>:<path>/)
+  assert.match(text, /use remote_read\/remote_glob\/remote_grep with server:"<server>"/)
   assert.match(text, /never read .*servers\.json/)
 })
 

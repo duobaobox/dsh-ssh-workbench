@@ -617,9 +617,17 @@ test('the file row mentions its path into the conversation composer', () => {
   const mentionEnd = bundleSource.indexOf('const handleRowAction', mentionStart)
   assert.ok(mentionStart >= 0 && mentionEnd > mentionStart)
   const mention = bundleSource.slice(mentionStart, mentionEnd)
-  assert.match(mention, /insertComposerReference\(sessionId, fileReference\(mention, entry\.name, isDir\)\)/)
+  assert.match(mention, /insertComposerReference\(sessionId, fileReference\(mention, entry\.name, isDir, remoteServer\)\)/)
   assert.match(mention, /bridge\.actions\.insertText/)
   assert.match(mention, /t\('files\.mentionFailed'\)/)
+  // Remote rows must carry their target: the reference is server-qualified and
+  // a remote row without a chosen resource refuses instead of inserting a bare
+  // path the model would have to hunt for.
+  assert.match(mention, /const remoteServer = !localMode && server && server !== LOCAL_REF/)
+  assert.match(mention, /fileMentionText\(entry\.path, isDir, remoteServer\)/)
+  assert.match(mention, /t\('files\.mentionNoServer'\)/)
+  assert.match(bundleSource, /\$\{remoteName\}:\$\{path\}/)
+  assert.match(bundleSource, /label: remoteName \? `\$\{remoteName\}:\$\{label\}` : label/)
   // Confirmations go through the shell Toast so the file list never reflows.
   assert.match(bundleSource, /const flashToast = \(text\) => \{\n\s*if \(Toast == null\) \{ flashNotice\(text\); return \}/)
   assert.match(mention, /flashToast\(label\)/)
@@ -629,11 +637,11 @@ test('the file row mentions its path into the conversation composer', () => {
 
   // Reference objects mirror the official file-reference contract: the chip
   // label is the entry name, the clipboard payload is the @ path.
-  assert.match(bundleSource, /function fileReference\(mention, label, isDir\)/)
+  assert.match(bundleSource, /function fileReference\(mention, label, isDir, server\)/)
   assert.match(bundleSource, /appearance: isDir \? 'folder' : 'file'/)
   assert.match(bundleSource, /clipboardText: mention/)
-  assert.match(bundleSource, /function fileMentionText\(value, isDir\)/)
-  assert.match(bundleSource, /return isDir \? `@"\$\{path}` : `@"\$\{path\}"`/)
+  assert.match(bundleSource, /function fileMentionText\(value, isDir, server\)/)
+  assert.match(bundleSource, /return isDir && !remoteName \? `@"\$\{target}` : `@"\$\{target\}"`/)
 })
 
 test('the mention button reuses the row-more button styling', () => {
