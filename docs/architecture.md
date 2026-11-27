@@ -8,7 +8,7 @@
 lib/
 ├── index.js                 插件入口：Config、apply、工具注册（remote_exec + remote_bash + remote_pwsh + remote 文件工具）
 ├── routes.js                UI 数据面：资源管理 / 连接测试 / SFTP 文件面板 / 侧边栏偏好
-├── client.js                Client 半片：左侧导航远程工作台、设置页、@ 引用 chip、右侧栏文件面板
+├── client.js                Client 半片：左侧导航远程工作台、对话列内 bottomRow 终端面板、设置页、@ 引用 chip、右侧栏文件面板
 └── core/
     ├── mentions.js          每会话 @ 提示：mention 解析、去重、历史恢复（不绑定执行目标）
     ├── managed-context.js   agent/pre-step：每轮注入资源清单与 @ 提示上下文

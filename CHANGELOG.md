@@ -14,9 +14,19 @@
 - `managed-context` 每轮注入的资源规则新增一条：`@<server>:<path>` 表示该资源上的远程文件，应使用 `remote_*` 文件工具而不是原生本地工具；`extractServerMentions` 已能把 `@aly:/root/x` 识别为对 `aly` 的提及（`:` 是合法边界）。
 - 本地文件引用保持原样（`@<路径>`）；模型上下文中的资源清单与“不确定就问”的规则不变。
 
+### 新增（对话列内的终端底部面板）
+
+- 右侧栏每个纳管资源卡片的「终端」按钮会把完整工作台展开在 **AI 对话列内部、mainPanel 下方的 `bottomRow`**（与 DSH 的 `PIRFFq_bottomRow` 同一个容器类），而不是 frame 级全宽区域，也不是右侧栏页签。对话与终端共享 center column，右侧资源栏保持整列高度。
+- 面板复用完整 `WorkbenchPage`：左侧终端标签、右侧 SFTP 文件面板、`+` 新建本地/其他远程连接、主题切换和可拖动分隔条全部保留；`WorkbenchPage` 填满面板宽度，右侧不再出现空白区域。打开面板时对话区域自动缩短，关闭后恢复。
+- 去掉 dock 自己的「远程终端」标题栏；关闭按钮作为 `WorkbenchPage` 的可选 `onClose` 放进终端 tab 条右侧，只在 dock 变体出现，完整工作台不显示。这样只有一处 `WorkbenchPage` 实现，没有复制终端 UI。
+- 对话与终端之间新增 6px 水平分割条，拖动即可调整面板高度，并记住到 `localStorage`（`dsh-ssh-workbench.dockHeight`）；默认高度约为视口 46%，最大不超过对话列高度减 180px。
+- 完整工作台进入后，右侧文件区不再默认显示本机文件；只有在选中/新建本地终端后显示本地文件，选中远程终端后显示该资源文件，没有 tab 时显示提示文案。
+- 切换到项目、会话或其他左侧导航功能时自动关闭 dock 并结束其终端会话（检测 `data-conversation-session` 消失或变化）。
+- 资源卡片的「引用」文字按钮改为 `@` 图标，保留原有插入 `@资源名` 的行为；终端按钮使用独立图标。
+
 ### 内部
 
-- 新增 `test/remote-mention.test.js`（从 bundle 抽取 `fileMentionText` / `fileReference` 求值，覆盖 POSIX/Windows 路径、空格引号、目录闭合、非法字符、chip/clipboard 字段）；`mentions` 与 `managed-context` 测试补充 server-qualified 引用用例；单元测试 294 → 298。
+- 新增 `test/remote-mention.test.js`（从 bundle 抽取 `fileMentionText` / `fileReference` 求值，覆盖 POSIX/Windows 路径、空格引号、目录闭合、非法字符、chip/clipboard 字段）；`mentions` 与 `managed-context` 测试补充 server-qualified 引用用例；单元测试 294 → 299。
 
 ## [1.7.13] - 2026-11-26
 

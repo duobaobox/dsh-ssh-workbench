@@ -746,3 +746,45 @@ test('rename collisions ask before overwriting, and api errors carry codes', () 
   assert.match(bundleSource, /onClick: submitRenameOverwrite/)
   assert.match(bundleSource, /'files\.overwritePrompt':/)
 })
+
+test('the terminal button opens a workbench bottom row in the conversation column', () => {
+  // The resource card terminal button opens a shell-bottom mount that portals
+  // the panel into a bottom row inside the center column, below the
+  // conversation and beside the full-height right sidebar.
+  assert.match(bundleSource, /openWorkbenchDock\(server\.name\)/)
+  assert.match(bundleSource, /function openWorkbenchDock\(serverName\)/)
+  assert.match(bundleSource, /slots\.inject\('shell\.bottom'/)
+  assert.match(bundleSource, /name: 'shell\.bottom', id: 'dsh-ssh-workbench-bottom'/)
+  assert.match(bundleSource, /function WorkbenchBottomHost\(props\)/)
+  assert.match(bundleSource, /data-sdh-workbench-bottom-row/)
+  assert.match(bundleSource, /main\.closest\('\[class\*="centerCol"\]'\)/)
+  assert.match(bundleSource, /createPortal\(panel, host\)/)
+  assert.match(bundleSource, /data-sdh-workbench-dock-split/)
+  assert.match(bundleSource, /dsh-ssh-workbench\.dockHeight/)
+  assert.match(bundleSource, /function WorkbenchDockPanel\(props\)/)
+  assert.match(bundleSource, /onClose: closeWorkbenchDock/)
+  assert.match(bundleSource, /dsh-ssh-workbench-wb-dock-close/)
+  assert.match(bundleSource, /workbench\.filesNeedTab/)
+  assert.doesNotMatch(bundleSource, /workbench\.dockTitle/)
+  assert.match(bundleSource, /activeConversationSessionId\(\) \|\| ''/)
+  assert.match(bundleSource, /misses >= 2/)
+  assert.doesNotMatch(bundleSource, /conversation\.input\.dock/)
+  assert.doesNotMatch(bundleSource, /kind: 'sdh-workbench'/)
+  // Server cards: @ icon replaces the text Reference button, plus a terminal.
+  assert.match(bundleSource, /onClick: \(\) => quote\(server\)/)
+  assert.match(bundleSource, /\}, iconAt\(\)\)/)
+  assert.match(bundleSource, /iconTerminal\(\)/)
+  assert.match(bundleSource, /'panel\.terminal'/)
+  assert.match(bundleSource, /'workbench\.closeDock'/)
+  // WorkbenchPage consumes the request without duplicating an open tab.
+  const start = bundleSource.indexOf('const openTab = async')
+  const end = bundleSource.indexOf('const closeTab = async', start)
+  assert.ok(start >= 0 && end > start)
+  const page = bundleSource.slice(start, end)
+  assert.match(page, /props\.openRequest/)
+  assert.match(page, /openTab\('remote', \{ name: serverName \}\)/)
+  assert.match(page, /handledOpenSeqRef/)
+})
+
+
+
