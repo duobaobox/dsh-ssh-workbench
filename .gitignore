@@ -10,6 +10,11 @@ coverage/
 .env
 .env.*
 
+# Local-only material that never ships with the plugin
+promo-deck/
+*.sketch
+*.fig
+
 # Vendored pure-JS ssh2 (shipped inside the plugin package; see vendor/NOTICE.md)
 !vendor/node_modules/
 !vendor/node_modules/**

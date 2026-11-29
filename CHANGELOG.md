@@ -24,8 +24,12 @@
 - 切换到项目、会话或其他左侧导航功能时自动关闭 dock 并结束其终端会话（检测 `data-conversation-session` 消失或变化）。
 - 资源卡片的「引用」文字按钮改为 `@` 图标，保留原有插入 `@资源名` 的行为；终端按钮使用独立图标。
 
-### 内部
+### 内部（收尾清理）
 
+- 删除 `lib/client.js` 中 4 个已无调用方的 tool-card 辅助函数（`textFromToolContent` / `toolArgs` / `toolErrorCode` / `toolRowFailureText`）与 14 个死 i18n key（`tool.*`、`local.root`、`settings.platformHint`、`workbench.saving` 等），中英字典保持 265 项一一对应。
+- 删除 27 条只服务于已移除 tool-card 的 CSS 规则（`.tool-*`、`.io-*`、`.result-pre`、`.row`、`.button-outline`、`.button-primary`）及其在 `prefers-reduced-motion` 与 hover 选择器里的残留引用。
+- 删除已完成的 `docs/review-2026-11-26.md` 审查快照（其结论已落到 1.7.12/1.7.13 的 CHANGELOG）；CHANGELOG 里的引用改为不带路径的表述。
+- `.gitignore` 增加 `promo-deck/`（本地宣传稿，不随包发布）与 `*.sketch` / `*.fig`。
 - 新增 `test/remote-mention.test.js`（从 bundle 抽取 `fileMentionText` / `fileReference` 求值，覆盖 POSIX/Windows 路径、空格引号、目录闭合、非法字符、chip/clipboard 字段）；`mentions` 与 `managed-context` 测试补充 server-qualified 引用用例；单元测试 294 → 299。
 
 ## [1.7.13] - 2026-11-26
@@ -56,7 +60,7 @@
 
 ## [1.7.12] - 2026-11-26
 
-本版本落实 `docs/review-2026-11-26.md` 的 P0 与全部 P1 修复（数据完整性、执行语义、审批围栏、PowerShell 黑名单），并完成可快赢的 P2 项。
+本版本落实 2026-11-26 代码审查的 P0 与全部 P1 修复（数据完整性、执行语义、审批围栏、PowerShell 黑名单），并完成可快赢的 P2 项。
 
 ### 修复（数据完整性）
 
