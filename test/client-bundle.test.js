@@ -306,8 +306,6 @@ test('the bundle config form exposes both the sidebar and remote-write switches'
   assert.ok(bundleSource.includes('must be a boolean'), 'legacy prefs schema errors map to the restart hint')
   // The form is fixed by switches alone; no explicit save button remains.
   assert.doesNotMatch(bundleSource, /disabled: busy \|\| !loaded/)
-  assert.match(bundleSource, /ctx\.inject\(\['remote\.session'\]/)
-  assert.match(bundleSource, /session\.openWorkspacePath\(\{ path \}\)/)
   assert.match(bundleSource, /localChrome/)
   assert.match(bundleSource, /files\.openInApp/)
 })
@@ -324,10 +322,14 @@ test('the local files page keeps search and the open-in-app split button', () =>
   assert.match(bundleSource, /respectGitignore: true/)
   assert.match(bundleSource, /includeHidden: showHidden === true/)
   assert.match(bundleSource, /FILES_SEARCH_EXCLUDED/)
-  // "Open in app" mirrors the native split button: default app plus a menu.
+  // "Open in app" mirrors the native split button: default app plus a menu,
+  // served by the Host's own open-in-app routes (0.3 dropped the Session
+  // openWorkspacePath Remote).
   assert.match(bundleSource, /data-sdh-open-in-app/)
-  assert.match(bundleSource, /session\.workspacePathApplications\(\{ path \}\)/)
-  assert.match(bundleSource, /openWorkspacePath\(\{ path: dir, application: id \}\)/)
+  assert.match(bundleSource, /fetch\(apiPath\('\/open-in-app\/apps'\)/)
+  assert.match(bundleSource, /fetch\(apiPath\('\/open-in-app\/open'\)/)
+  assert.match(bundleSource, /launchHostApplication\('finder', path\)/)
+  assert.match(bundleSource, /files\.revealInApp/)
   assert.match(bundleSource, /files\.openInAppWith/)
   assert.match(bundleSource, /files\.openInAppMore/)
   assert.match(bundleSource, /files\.openInAppDefault/)
@@ -644,9 +646,14 @@ test('the file row mentions its path into the conversation composer', () => {
   assert.match(bundleSource, /return isDir && !remoteName \? `@"\$\{target}` : `@"\$\{target\}"`/)
 })
 
-test('the mention button reuses the row-more button styling', () => {
-  assert.match(bundleSource, /\.dsh-ssh-workbench-row-more,\.dsh-ssh-workbench-row-mention\{width:24px;height:24px/)
+test('the row action buttons share one geometry and the official factory size', () => {
+  // Both buttons are 24px boxes: @ is drawn by the plugin, the ellipsis comes
+  // from DSH's own contextMenu.button factory.
+  assert.match(bundleSource, /\.dsh-ssh-workbench-row-more,\.dsh-ssh-workbench-row-mention\{box-sizing:border-box;width:24px;height:24px/)
   assert.match(bundleSource, /\.dsh-ssh-workbench-row-mention:hover\{/)
+  // The factory renders a bare native button unless the caller picks a size,
+  // so the row size must be requested explicitly.
+  assert.match(bundleSource, /renderFactorySlot\('contextMenu\.button', \{[\s\S]{0,400}?size: 'row'/)
   assert.match(bundleSource, /'files\.mention': '引用到对话'/)
   assert.match(bundleSource, /'files\.mention': 'Reference in chat'/)
 })

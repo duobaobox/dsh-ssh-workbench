@@ -933,6 +933,27 @@ test('the web carrier fence fails closed without the connection service', async 
   assert.equal(JSON.parse(res.body).code, 'FENCE_UNAVAILABLE')
 })
 
+test('the web carrier route asks DSH to authenticate before the handler runs', async () => {
+  const { deps } = makeDeps()
+  const handler = createRoutes(deps)
+  const registered = []
+  const ctx = {
+    get: (name) => (name === 'connection' ? { requestRejection: () => undefined } : undefined),
+    inject(names, fn) {
+      if (!names.includes('webServer')) return
+      fn({
+        get: (name) => (name === 'webServer' ? { register: (route) => registered.push(route) } : undefined),
+        effect: (apply) => apply(),
+      })
+    },
+  }
+  registerRoutes(ctx, handler)
+  // DSH 0.3 moved browser trust into the `webserver/authorize` waterfall, so
+  // the route must declare itself required instead of fencing by hand.
+  assert.equal(registered[0].auth, 'required')
+  assert.equal(registered[0].kind, 'prefix')
+})
+
 test('the web carrier fence honors the connection rejection verdict', async () => {
   const { deps } = makeDeps()
   const handler = createRoutes(deps)

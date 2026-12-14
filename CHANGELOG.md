@@ -4,6 +4,26 @@
 
 > 产品对外名称：**SSH Workbench / 远程工作台**（v1.6.4 起统一）。包名 `dsh-ssh-workbench`、数据目录 `~/.dsh/ssh-workbench`。历史条目中的旧标识已统一为当前名称，便于检索。
 
+## [1.7.15] - 2026-12-14
+
+适配 DSH 0.3.0-rc.1。0.3 移除了插件依赖的两个 API，导致数据面整体不可用，本版本是兼容性修复。
+
+### 修复
+
+- **数据面恢复可用**（0.3 破坏性变更）：DSH 0.3 删除了 `ctx.connection.requestRejection`，把浏览器信任与凭据校验收进 `webserver/authorize` 瀑布。插件原来的自建围栏因此恒返回 503 `connection approval fence unavailable`，设置页、资源列表、SFTP 与终端全部不可用。现在 Web 路由以 `auth: 'required'` 注册，由 DSH 自己完成准入；仍在暴露 `requestRejection` 的旧宿主继续按原逻辑校验。同时改为通过 `ctx.inject(['connection'])` 捕获服务句柄，避免 `ctx.get()` 在未注入时取不到值。
+- **「在应用中打开」恢复**（0.3 破坏性变更）：0.3 移除了 Session 的 `openWorkspacePath` / `workspacePathApplications` Remote。层级文件页改用 Host 官方的 `/open-in-app/apps` 与 `/open-in-app/open` 路由；旧宿主仍优先走 Session Remote，因此降级到 0.2 也能用。
+- **行操作按钮样式恢复一致**：`@` 按钮由插件自绘，而「更多操作」走 DSH 的 `contextMenu.button` 工厂。0.3 下不传 `size` 会渲染成裸原生按钮（截图里的方框），与 `@` 完全不像。现在显式传 `size: 'row'`（24px 命中区、14px 图形，官方列表行规格），并把 `@` 按钮的盒模型、三级文字色与 hover 行为对齐到同一套。
+
+### 新增
+
+- 层级文件页的本地文件行新增「在访达中显示」，与「在应用中打开」并列；目录与文件都支持。打开失败时自动回退到文件管理器，不会静默失败。
+- `engines.dsh` 上限由 `<0.3.0` 放宽到 `<0.4.0`，`README` 的适用版本同步更新。
+
+### 内部
+
+- `test/routes.test.js` 增加 Web 路由必须以 `auth: 'required'` 注册的断言；`test/client-bundle.test.js` 把行按钮测试改为同时校验官方工厂的 `size: 'row'` 与两端共用的 24px 几何，并把打开方式的断言换到 `open-in-app` 路由。
+- 中英字典 267 项保持一一对应；单元测试 299 → 300。
+
 ## [1.7.14] - 2026-11-27
 
 ### 新增（远程文件引用自动带目标）
