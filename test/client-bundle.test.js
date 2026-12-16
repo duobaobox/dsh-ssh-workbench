@@ -326,9 +326,20 @@ test('the local files page keeps search and the open-in-app split button', () =>
   // served by the Host's own open-in-app routes (0.3 dropped the Session
   // openWorkspacePath Remote).
   assert.match(bundleSource, /data-sdh-open-in-app/)
-  assert.match(bundleSource, /fetch\(apiPath\('\/open-in-app\/apps'\)/)
+  // The catalog and the open route live at the Host root: apiPath() would
+  // prepend /api on the desktop carrier and 404.
+  assert.match(bundleSource, /fetch\('\/open-in-app\/apps', \{ credentials: 'same-origin' \}\)/)
   assert.match(bundleSource, /fetch\(apiPath\('\/open-in-app\/open'\)/)
-  assert.match(bundleSource, /launchHostApplication\('finder', path\)/)
+  assert.match(bundleSource, /hostApplicationName\(id, t\)/)
+  // The first catalog entry is the default (Finder/Explorer), exactly like the
+  // native split button — the file manager must stay in the list.
+  assert.match(bundleSource, /index === 0 \? \{ \.\.\.app, default: true \} : app/)
+  assert.match(bundleSource, /const FILE_MANAGER_APPS = \['finder', 'explorer'\]/)
+  // Files use the native OS association service instead of the directory route.
+  assert.match(bundleSource, /ctx\.inject\(\['remote\.desktopFiles'\]/)
+  assert.match(bundleSource, /remote\.applications\(\{ path \}\)/)
+  assert.match(bundleSource, /action: 'reveal'/)
+  assert.match(bundleSource, /files\.openInDefaultApp/)
   assert.match(bundleSource, /files\.revealInApp/)
   assert.match(bundleSource, /files\.openInAppWith/)
   assert.match(bundleSource, /files\.openInAppMore/)
@@ -792,6 +803,5 @@ test('the terminal button opens a workbench bottom row in the conversation colum
   assert.match(page, /openTab\('remote', \{ name: serverName \}\)/)
   assert.match(page, /handledOpenSeqRef/)
 })
-
 
 
