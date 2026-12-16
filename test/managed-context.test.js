@@ -23,7 +23,7 @@ function context(text, id = 'm2') {
 function makeSession(id = 's1', deriveMessages = () => []) {
   return { id, deriveMessages }
 }
-function makeHarness({ session = makeSession(), servers = SERVERS, enabled, remoteAvailable, hostPlatform } = {}) {
+function makeHarness({ session = makeSession(), servers = SERVERS, enabled, remoteAvailable, hostPlatform, lastExecuted = null } = {}) {
   const handlers = new Map()
   const logs = []
   const ctx = {
@@ -46,7 +46,7 @@ function makeHarness({ session = makeSession(), servers = SERVERS, enabled, remo
     enabled,
     targets,
     loadInventory: () => servers,
-    loadLastExecuted: () => 'web-1',
+    loadLastExecuted: () => lastExecuted,
     createUserMessage: undefined,
     remoteAvailable,
     hostPlatform,
@@ -108,13 +108,29 @@ test('buildManagedContextMessage uses the host factory and a reserved source kin
   assert.match(fallback.id, /^ssh-workbench-context-/)
 })
 
-test('context is injected even without an @mention', async () => {
+test('a plain message with no remote context gets no plugin context', async () => {
   const h = makeHarness()
   const decision = await h.preStep({ messages: [human('看看磁盘')] })
+  assert.equal(decision.messages.length, 1)
+  assert.equal(decision.messages[0].source.kind, 'user')
+  assert.deepEqual(h.targets.get(h.session).candidates, [])
+})
+
+test('a previous remote execution keeps the context relevant', async () => {
+  const h = makeHarness({ lastExecuted: 'web-1' })
+  const decision = await h.preStep({ messages: [human('继续看看')] })
   assert.equal(decision.messages.length, 2)
-  const injected = decision.messages.at(-1)
-  assert.equal(injected.source.kind, TARGET_CONTEXT_KIND)
-  assert.match(injected.content[0].text, /Managed remote resources/)
+  assert.match(decision.messages.at(-1).content[0].text, /Managed remote resources/)
+  assert.match(decision.messages.at(-1).content[0].text, /Last remote execution/)
+})
+
+test('an @mention keeps later turns of the same session relevant', async () => {
+  const h = makeHarness()
+  const first = await h.preStep({ messages: [human('@web-1 看下磁盘', 'm1')] })
+  assert.equal(first.messages.length, 2)
+  const next = await h.preStep({ messages: [human('继续', 'm2')], turn: 2 })
+  assert.equal(next.messages.length, 2)
+  assert.match(next.messages.at(-1).content[0].text, /The user mentioned: web-1/)
 })
 
 test('an @mention is recorded as a hint, not a target binding', async () => {
@@ -134,17 +150,17 @@ test('several @mentions are all remembered as hints', async () => {
 
 test('context is injected once per turn and re-injected when it is gone', async () => {
   const h = makeHarness()
-  const first = await h.preStep({ messages: [human('看看磁盘')], step: 1, turn: 1 })
+  const first = await h.preStep({ messages: [human('@web-1 看看磁盘')], step: 1, turn: 1 })
   assert.equal(first.messages.length, 2)
-  const second = await h.preStep({ messages: [human('看看磁盘')], step: 2, turn: 1 })
+  const second = await h.preStep({ messages: [human('@web-1 看看磁盘')], step: 2, turn: 1 })
   assert.equal(second.messages.length, 1, 'same turn later steps stay quiet')
-  const nextTurn = await h.preStep({ messages: [human('看看磁盘')], step: 1, turn: 2 })
+  const nextTurn = await h.preStep({ messages: [human('@web-1 看看磁盘')], step: 1, turn: 2 })
   assert.equal(nextTurn.messages.length, 2, 'a new human turn re-injects')
 })
 
 test('an already-present context is not duplicated', async () => {
   const h = makeHarness()
-  const first = await h.preStep({ messages: [human('看看磁盘')], step: 1, turn: 1 })
+  const first = await h.preStep({ messages: [human('@web-1 看看磁盘')], step: 1, turn: 1 })
   const injected = first.messages.at(-1)
   const nextTurn = await h.preStep({ messages: [human('继续'), injected], step: 1, turn: 2 })
   assert.equal(nextTurn.messages.length, 2)

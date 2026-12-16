@@ -195,13 +195,24 @@ test('publicConfig exposes only live settings', () => {
   assert.equal('httpProbeAllowedHosts' in config, false)
 })
 
-test('pre-step injects the resource context without an @mention', async () => {
+test('pre-step leaves an unrelated message free of resource context', async () => {
   const h = makeHarness()
   const [preStep] = listen(h, 'agent/pre-step')
   const session = { id: 's1', deriveMessages: () => [] }
   const decision = await preStep(
     { agent: { session }, turn: 1, step: 1, signal: { aborted: false } },
     async () => ({ kind: 'enter', messages: [human('看看磁盘')] }),
+  )
+  assert.equal(decision.messages.length, 1)
+})
+
+test('pre-step injects the resource context once a resource is mentioned', async () => {
+  const h = makeHarness()
+  const [preStep] = listen(h, 'agent/pre-step')
+  const session = { id: 's1', deriveMessages: () => [] }
+  const decision = await preStep(
+    { agent: { session }, turn: 1, step: 1, signal: { aborted: false } },
+    async () => ({ kind: 'enter', messages: [human('@web-1 看看磁盘')] }),
   )
   assert.equal(decision.messages.length, 2)
   const text = decision.messages[1].content.map((block) => block.text ?? '').join('\n')

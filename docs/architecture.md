@@ -11,7 +11,7 @@ lib/
 ├── client.js                Client 半片：左侧导航远程工作台（WorkbenchPage 唯一实现）、对话列 bottomRow 终端面板（复用同一 WorkbenchPage，挂可选 onClose）、设置页、@ 引用 chip、右侧栏文件面板
 └── core/
     ├── mentions.js          每会话 @ 提示：mention 解析、去重、历史恢复（不绑定执行目标）
-    ├── managed-context.js   agent/pre-step：每轮注入资源清单与 @ 提示上下文
+    ├── managed-context.js   agent/pre-step：按需注入资源清单与 @ 提示上下文（只用于与纳管资源相关的会话）
     ├── posix-shell.js       POSIX 远程 shell 辅助：workdir、超时包装
     ├── remote-shell-tool.js 显式 server 的 remote_bash / remote_pwsh 工具
     ├── remote-exec-tool.js  插件自有 remote_exec：显式目标、一轮 fan-out、并发池、逐任务 guard/超时/输出
@@ -56,7 +56,7 @@ vendor/
 1. 用户消息进入 `agent/pre-step`。
 2. `managed-context.js`：
    - 从宿主消息里提取 `@名字`，匹配服务器清单；
-   - 仅记录为 @ 提示（candidates），不产生 active target；每轮注入资源清单与显式 server 工具规则，模型自行选择目标；
+   - 仅记录为 @ 提示（candidates），不产生 active target；会话与纳管资源相关时注入资源清单与显式 server 工具规则，模型自行选择目标；
    - 注入一条 user-role 资源上下文（source kind `ssh-workbench-target`），并 spread 下游 decision。
 3. 模型选择一个远程工具并显式传 `server`：`remote_bash` / `remote_pwsh` / `remote_exec`，或远程文件工具 `remote_read` / `remote_glob` / `remote_grep`（写入需在插件管理里打开「允许远程写入」，对应 prefs 覆盖或 `remoteFileWrite` 配置）。原生 `bash` / `pwsh` 不经过插件，始终本地执行。
 4. DSH 审批（本插件不参与）。
@@ -130,7 +130,7 @@ DSH 的内置 shell 工具按宿主平台二选一：POSIX 宿主有 `bash`、�
 ## @ 提示生命周期
 
 - 存储：进程内 `Map<sessionId, {candidates, version, injectedVersion, seeded}>`；只有 @ 提示，没有执行绑定。
-- 来源：人类消息里的 `@名字`，由 `mentions.js` 解析并匹配清单；`managed-context.js` 每轮把它连同资源清单写进上下文。
+- 来源：人类消息里的 `@名字`，由 `mentions.js` 解析并匹配清单；`managed-context.js` 在会话与纳管资源相关时（当前或历史 `@` 过资源、调用过远程工具、或已注入过上下文）把它连同资源清单写进上下文。
 - 恢复：会话恢复后首次 `agent/pre-step` 用 `session.deriveMessages()` 回放历史人类消息。
 - 清理：`agent/disposed` 或插件卸载。
 
@@ -144,6 +144,7 @@ DSH 的内置 shell 工具按宿主平台二选一：POSIX 宿主有 `bash`、�
 | 情况 | 行为 |
 |---|---|
 | 没有 @ 提示 | 原生工具完全本地，零开销 |
+| 无关对话（没有 `@`、没有远程执行、没有已注入上下文） | 不注入资源清单/`@` 提示，保持普通对话 |
 | `targetContext:false` | 不注入资源清单/`@` 提示；显式 server 工具仍可用 |
 | `ctx.tools.guard` 不可用（旧 DSH） | 记录 warning，黑名单关闭，其余功能不变 |
 | 目标被删除/禁用/方言不匹配 | 返回结构化错误，提示重新选择目标或改用另一种 remote 工具 |

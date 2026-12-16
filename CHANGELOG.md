@@ -10,6 +10,7 @@
 
 ### 修复
 
+- **资源上下文按需注入**：之前只要存在纳管资源，每条人类消息都会注入整份清单和 `@` 规则（`[ssh-workbench] Managed remote resources (…)`），与远程无关的一句「你好」也会带上。现在只有会话与纳管资源相关时才注入：当前或历史消息 `@` 过资源、本会话调用过远程工具，或已带有资源上下文；普通对话不再出现插件提示词。`targetContext:false` 仍可彻底关闭。
 - **数据面恢复可用**（0.3 破坏性变更）：DSH 0.3 删除了 `ctx.connection.requestRejection`，把浏览器信任与凭据校验收进 `webserver/authorize` 瀑布。插件原来的自建围栏因此恒返回 503 `connection approval fence unavailable`，设置页、资源列表、SFTP 与终端全部不可用。现在 Web 路由以 `auth: 'required'` 注册，由 DSH 自己完成准入；仍在暴露 `requestRejection` 的旧宿主继续按原逻辑校验。同时改为通过 `ctx.inject(['connection'])` 捕获服务句柄，避免 `ctx.get()` 在未注入时取不到值。
 - **「在应用中打开」恢复**（0.3 破坏性变更）：0.3 移除了 Session 的 `openWorkspacePath` / `workspacePathApplications` Remote。层级文件页改用 Host 官方的 `/open-in-app/apps` 与 `/open-in-app/open` 路由；旧宿主仍优先走 Session Remote，因此降级到 0.2 也能用。
 - **行操作按钮样式恢复一致**：`@` 按钮由插件自绘，而「更多操作」走 DSH 的 `contextMenu.button` 工厂。0.3 下不传 `size` 会渲染成裸原生按钮（截图里的方框），与 `@` 完全不像。现在显式传 `size: 'row'`（24px 命中区、14px 图形，官方列表行规格），并把 `@` 按钮的盒模型、三级文字色与 hover 行为对齐到同一套。
