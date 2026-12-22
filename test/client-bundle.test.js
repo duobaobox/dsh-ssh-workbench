@@ -409,6 +409,24 @@ test('resource categories, plaintext password view and the settings tab are wire
   assert.match(bundleSource, /dlg\.querySelectorAll\('button, \[role="tab"\], \[role="menuitem"\], a'\)/)
 })
 
+test('activity log adds local date grouping, type filters, search and clear confirmation', () => {
+  assert.match(bundleSource, /'overview\.activityFilterExec': '执行'/)
+  assert.match(bundleSource, /'overview\.activitySearchPlaceholder': '搜索资源、操作或结果'/)
+  assert.match(bundleSource, /const activityGroupCounts = \{ all: activityRows\.length/)
+  assert.match(bundleSource, /const activityFilteredRows = activityRows\.filter/)
+  assert.match(bundleSource, /const activityDayGroups = \[\]/)
+  assert.match(bundleSource, /const activityTimeText = \(value\) =>/)
+  assert.doesNotMatch(bundleSource, /entry\.at\.slice\(11, 19\)/)
+  assert.match(bundleSource, /data-sdh-activity-kind/)
+  assert.match(bundleSource, /data-sdh-activity-search/)
+  assert.match(bundleSource, /data-sdh-activity-more/)
+  assert.match(bundleSource, /data-sdh-activity-clear-confirm/)
+  assert.match(bundleSource, /t\('overview\.activityClearConfirm'/)
+  assert.match(bundleSource, /activityOutcomeTone\(rawOutcome\)/)
+  assert.match(bundleSource, /activityDurationText\(entry\.durationMs\)/)
+  assert.match(bundleSource, /onClick: \(\) => setActivityClearOpen\(true\)/)
+})
+
 // Regression guards for the workbench defects fixed in the v1.3.7 QA round. The
 // UI itself is hard to drive with the mocked hooks, so these pin the structural
 // contracts that the fixes rely on.

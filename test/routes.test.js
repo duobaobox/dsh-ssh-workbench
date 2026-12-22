@@ -455,6 +455,24 @@ test('routes persist the user-defined resource order', async () => {
   }
 })
 
+test('activity route reveals the full bounded log instead of only the latest 30', async () => {
+  const { deps } = makeDeps()
+  deps.activity.entries = Array.from({ length: 205 }, (_, index) => ({
+    at: new Date(Date.UTC(2026, 11, 1, 0, 0, index)).toISOString(),
+    kind: 'exec',
+    server: 'web-1',
+    summary: `command ${index}`,
+    outcome: 'success',
+  }))
+  const handler = createRoutes(deps)
+  const response = await call(handler, 'GET', '/dsh-ssh-workbench/activity')
+  assert.equal(response.status, 200)
+  assert.equal(response.json.entries.length, 200)
+  assert.equal(response.json.total, 200)
+  assert.equal(response.json.entries[0].summary, 'command 0')
+  assert.equal(response.json.entries[199].summary, 'command 199')
+})
+
 test('routes validate bodies and unknown paths', async () => {
   const { deps } = makeDeps()
   const handler = createRoutes(deps)
