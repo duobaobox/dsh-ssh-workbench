@@ -4,6 +4,24 @@
 
 > 产品对外名称：**SSH Workbench / 远程工作台**（v1.6.4 起统一）。包名 `dsh-ssh-workbench`、数据目录 `~/.dsh/ssh-workbench`。历史条目中的旧标识已统一为当前名称，便于检索。
 
+## [1.7.19] - 2026-12-22
+
+修复底部终端工作台拖拽高度时的卡顿（前端渲染 / 终端 resize 放大问题）。
+
+### 修复
+
+- **拖高度不再逐像素重渲染**：`WorkbenchDockPanel` 原来在每个 `mousemove` 里 `setHeight`，会重渲染整个 `WorkbenchPage`（所有终端页签 + 文件面板）。现在用 `requestAnimationFrame` 合并移动事件，直接把高度写到 dock 的 DOM style；`setHeight` 只在 `mouseup` 提交一次，并正确处理非左键、拖动中断/卸载清理。
+- **终端 resize 不再每像素轰炸**：`WorkbenchTerminal` 的 `ResizeObserver` 原来每个回调都 `fit.fit()` 并无条件 `POST /terminal/resize`。现在本地 fit 按帧合并；远端 PTY resize 用 90ms trailing debounce，且 cols/rows 未变化时跳过；卸载时清理所有 frame/timer。
+
+### 实测（1440×813 headless，96 次拖动事件）
+
+- 修复前：96 个 `mousemove` → 96 个 `/terminal/resize` 请求 + 32 个终端 read 请求；`TaskDuration` 0.975s（Script 0.177s、Style 0.194s）。
+- 修复后：同样的拖动不再逐像素发 resize（拖动起点/终点相同，0 请求）；`TaskDuration` 0.726s（Script 0.081s）；页面内 60Hz、2 秒持续拖动 121 帧、最大帧间隔 16.8ms、无 >50ms 长任务；期间仅 2 个合并后的 resize 请求。实际体感会随机器和会话长度不同，但这两个主要热点的放大效果已消除。
+
+### 内部
+
+- 新增客户端源码回归断言（rAF 直接写 DOM、仅 mouseup 提交 state、resize 去重与 debounce），全量 311 项通过。
+
 ## [1.7.18] - 2026-12-22
 
 操作日志排查能力补全：完整命令详情 + CSV 导出。

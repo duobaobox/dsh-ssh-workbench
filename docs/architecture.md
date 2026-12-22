@@ -1,4 +1,4 @@
-# SSH Workbench（dsh-ssh-workbench）架构（v1.7.18）
+# SSH Workbench（dsh-ssh-workbench）架构（v1.7.19）
 
 > 产品定位与用法见 [README.md](../README.md)；本文只讲实现分层。
 
@@ -137,7 +137,7 @@ DSH 的内置 shell 工具按宿主平台二选一：POSIX 宿主有 `bash`、�
 
 ## 执行账本
 
-- `activity.js` 记录每次远程调用（`server` / `sessionId` / `durationMs` / `outcome`，1.7.18 起附完整 `command`），是 composer pill 的唯一数据源；设置页操作日志读取同一份记录（最多 200 条，支持展开展示/筛选/导出 CSV）。
+- `activity.js` 记录每次远程调用（`server` / `sessionId` / `durationMs` / `outcome`，1.7.19 起附完整 `command`），是 composer pill 的唯一数据源；设置页操作日志读取同一份记录（最多 200 条，支持展开展示/筛选/导出 CSV）。
 - `execution-stats.js` 按 Session 聚合出 `{count, servers:[{name,count}]}`；`live-executions.js` 只保存进行中的调用，两者都不参与执行决策，也不写入 Session。
 
 ## 降级行为

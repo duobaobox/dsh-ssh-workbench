@@ -859,6 +859,17 @@ test('the terminal button opens a workbench bottom row in the conversation colum
   assert.match(bundleSource, /data-sdh-workbench-dock-split/)
   assert.match(bundleSource, /dsh-ssh-workbench\.dockHeight/)
   assert.match(bundleSource, /function WorkbenchDockPanel\(props\)/)
+  // Height drag writes the DOM once per animation frame and commits React
+  // state only on mouseup instead of re-rendering every terminal per pixel.
+  assert.match(bundleSource, /const dockRef = useRef\(null\)/)
+  assert.match(bundleSource, /dock\.style\.height = `\$\{latest\}px`/)
+  assert.match(bundleSource, /setHeight\(latest\)/)
+  assert.doesNotMatch(bundleSource, /setHeight\(next\)/)
+  // The terminal fits locally each frame but tells the remote PTY once after
+  // the drag settles, deduplicating unchanged cols/rows.
+  assert.match(bundleSource, /let lastSentCols = -1/)
+  assert.match(bundleSource, /resizeTimer = setTimeout\(\(\) => \{/)
+  assert.match(bundleSource, /if \(term\.cols === lastSentCols && term\.rows === lastSentRows\) return/)
   assert.match(bundleSource, /onClose: closeWorkbenchDock/)
   assert.match(bundleSource, /dsh-ssh-workbench-wb-dock-close/)
   assert.match(bundleSource, /workbench\.filesNeedTab/)
