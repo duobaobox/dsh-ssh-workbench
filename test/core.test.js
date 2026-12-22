@@ -26,6 +26,7 @@ test('server records normalize, persist and reload', () => {
     username: 'root',
     platform: 'posix',
     tags: ['prod', 'web'],
+    group: '  生产  ',
     authRef: { type: 'sshKey', path: '~/.ssh/id_ed25519' },
   })
   assert.match(record.id, /^srv_/)
@@ -36,6 +37,7 @@ test('server records normalize, persist and reload', () => {
   assert.equal(loaded[0].name, 'web-1')
   assert.equal(loaded[0].port, 2222)
   assert.deepEqual(loaded[0].tags, ['prod', 'web'])
+  assert.equal(loaded[0].group, '生产')
   assert.equal(loaded[0].authRef.type, 'sshKey')
   assert.equal(loaded[0].host, '10.0.0.5')
 })

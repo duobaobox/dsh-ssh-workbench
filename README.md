@@ -17,13 +17,14 @@ DeepSeek Harness 的**远程工作台**：SSH 终端、本地与远程文件、@
 
 | 能力 | 说明 |
 |---|---|
-| 远程资源纳管 | 右侧栏/设置页：增删改查、连接测试、host key 指纹确认、密码/私钥凭据（0600 存储）；连接测试/选中目标后会采集 hostname 等信息（hostname 显示在资源卡片；内核/磁盘只存储，不在列表展示） |
+| 远程资源纳管 | 右侧栏/设置页：增删改查、连接测试、host key 指纹确认、密码/私钥凭据（0600 存储）；已保存的登录密码可在编辑表单里直接明文查看（按需通过鉴权接口读取，列表响应不包含密码；眼睛按钮可隐藏）；连接测试/选中目标后会采集 hostname 等信息（hostname 显示在资源卡片；内核/磁盘只存储，不在列表展示） |
+| 资源分类 | 资源可填一个自定义「分类」（如 生产 / 测试 / 家庭）。列表上方按分类生成标签页：全部、各分类、未分类，并显示数量；点击标签筛选当前列表，搜索在所选分类内继续生效。未填分类的旧资源自动归入「未分类」；都未填时不显示多余标签 |
 | `@资源` 提示 | 消息里 `@web-1` 会让模型在工具调用里带上 `server: "web-1"`（资源名支持中文/非 ASCII）；`@` 多个资源时用 `remote_exec` 一次并行执行。`@` 只是本轮的提示，不是全局 active target；模型仍可按上下文显式选择其他资源 |
 | 执行目标 | 每个远程工具调用自己带 `server`：`remote_bash({ server, command })`、`remote_pwsh({ server, command })`、`remote_exec({ tasks: [{ server, command }] })`。不存在“当前目标”，因此切回本机只是改调原生 `bash` / `pwsh`，不需要 `ssh_workbench_target`，也不会把本地命令误发到远程 |
 | Windows 宿主 | Windows 上的 DSH 没有原生 `bash`（DSH 按平台禁用）：插件在两种宿主上都注册 `remote_bash` / `remote_pwsh` / `remote_exec`，所以 Windows 宿主也能操作 POSIX 目标；原生 `pwsh` 仍只作用于本机 |
 | Windows 目标 | Windows 目标经插件自有的 `remote_pwsh` 执行：命令包成 UTF-16LE 的 `-EncodedCommand` 脚本（避免引号转义），强制 UTF-8 输出并回传真实退出码；PowerShell 危险命令另有黑名单 |
 | 方言探测 | 目标实际是 POSIX 还是 Windows 由连接后的 `uname -s` / `cmd.exe /c ver` 探测并写入 `facts.dialect`，不依赖手工填写的 `platform`；探测结果用于选择 `remote_bash` / `remote_pwsh`、超时包装和目标上下文文案 |
-| 远程文件工具 | `remote_read` / `remote_glob` / `remote_grep` 直接操作远程文件（显式 `server`）；`remote_write` / `remote_edit` 默认关闭，可在插件管理的「允许远程写入」开关或 `remoteFileWrite` 配置里开启。原生 `read`/`write`/`edit`/`glob`/`grep` 仍只作用于本地 |
+| 远程文件工具 | `remote_read` / `remote_glob` / `remote_grep` 直接操作远程文件（显式 `server`）；`remote_write` / `remote_edit` 默认关闭，可在 **设置 → 远程工作台 → 设置** 的「允许远程写入」开关或 `remoteFileWrite` 配置里开启。原生 `read`/`write`/`edit`/`glob`/`grep` 仍只作用于本地 |
 | `remote_exec` 多资源并行 | 一次调用传 `tasks: [{ server, command, workdir?, timeoutMs?, run_in_background? }]`；每个任务**显式指定目标**，按各自方言选择 POSIX/Windows 执行器，并发执行（默认 4，上限 8），逐任务超时、输出上限与错误隔离；不依赖也不修改任何会话目标状态。任务可单独立 `run_in_background`，返回远端 pid 与日志 |
 | `remote_bash` / `remote_pwsh` | `command`、`workdir`（绝对路径 / `~/x` / 相对路径）、`timeoutMs`、取消沿用同一套语义；POSIX 目标超时后远端命令组会被终止（远端有 `timeout` 时含 `-k` 补 KILL），Windows 目标只能客户端停止等待 |
 | 结果输出 | 原生 `bash` / `pwsh` 保留 DSH 原生终端卡片；`remote_bash` / `remote_pwsh` / `remote_exec` 返回带 server / cwd / 退出码 / stdout / stderr 的文本结果 |
@@ -34,8 +35,8 @@ DeepSeek Harness 的**远程工作台**：SSH 终端、本地与远程文件、@
 | 引用到对话 | 文件行悬浮时，在「更多操作」左侧有一个 `@` 按钮：点一下把该文件/目录作为引用插入当前会话输入框，输入框里显示 DSH 官方引用 chip，模型收到的是 `@<路径>`（目录末尾带 `/`，路径含空格时用 `@"路径"` 形式）。**远程文件会自动带目标**：远程面板/工作台引用的文件写成 `@<资源名>:<路径>`（例如 `@aly:/root/a.png`，chip 也显示 `aly:a.png`），模型据此直接调用 `remote_read` / `remote_glob` / `remote_grep`，不需要逐台探测。本地文件仍是不带前缀的 `@<路径>` |
 | 视图切换 | 文件管理工具栏可切换**列表/网格**两种视图（位于「传输记录」之后，工作台本地文件页没有传输记录按钮时紧跟搜索）；网格是大图标卡片、按面板宽度自动换行，图片文件显示**真实缩略图**（懒加载、单图 2 MiB、超限回退图标），悬浮时右上角同样有 `@` 引用与「更多操作」；偏好本地记忆，远程、本地与右侧栏层级页共用 |
 | 资源卡片终端 | 右侧栏每个资源卡片有「终端」按钮：点击后在 **AI 对话列内部、`mainPanel` 下方的 `bottomRow`**（复用 DSH 的 `PIRFFq_bottomRow` 容器类）展开完整工作台并直接连接该资源；对话区自动缩短，右侧资源栏保持整列高度。面板复用完整工作台（终端标签、`+` 新建本地/其他远程连接、右侧 SFTP 文件面板、主题与左右分栏），并填满面板宽度；没有终端 tab 时右侧不默认显示本机文件，只有本地/远程 tab 才对应显示。对话与终端之间可拖动水平分割条调整高度（记住上次高度）；关闭按钮放在终端 tab 条右侧，与 tab 同行。切换到项目、会话或其他左侧导航功能会自动关闭面板并结束其终端会话，再次点击任意资源的终端按钮可重新打开并连接。资源卡片的「引用」已改为 `@` 图标 |
-| 侧边栏开关 | 插件管理 → 远程工作台 → 页面里的「在侧边栏显示远程工作台」可关闭左侧导航入口；关闭后 `@资源名` 远程执行、设置页与模型工具不受影响 |
-| 系统文件层级模式 | 插件管理 → 远程工作台 → 「系统文件浏览使用层级模式」默认关闭。开启后右侧栏「工作区文件」改为带面包屑/上级导航的层级浏览器，只浏览当前会话目录；保留 DSH 原生的刷新、搜索与打开方式（「用 <默认应用> 打开」子菜单列出全部已安装应用，另有「在访达中显示」一行，与原生文件树一致）；两者都走 Host 官方的 `open-in-app` 路由（DSH 0.3 起）；目录跳转用面包屑/返回/上级与可点击路径完成，不再单独提供「选择目录」；关闭恢复 DSH 原生页面 |
+| 侧边栏开关 | **设置 → 远程工作台 → 设置** 里的「在侧边栏显示远程工作台」可关闭左侧导航入口；关闭后 `@资源名` 远程执行、设置页与模型工具不受影响。右侧栏「远程工作台」面板的齿轮按钮会直接打开远程工作台的设置页 |
+| 系统文件层级模式 | **设置 → 远程工作台 → 设置** 里的「系统文件浏览使用层级模式」默认关闭。开启后右侧栏「工作区文件」改为带面包屑/上级导航的层级浏览器，只浏览当前会话目录；保留 DSH 原生的刷新、搜索与打开方式（「用 <默认应用> 打开」子菜单列出全部已安装应用，另有「在访达中显示」一行，与原生文件树一致）；两者都走 Host 官方的 `open-in-app` 路由（DSH 0.3 起）；目录跳转用面包屑/返回/上级与可点击路径完成，不再单独提供「选择目录」；关闭恢复 DSH 原生页面 |
 | 危险命令黑名单 | `rm -rf /`、`mkfs`、`dd of=/dev/*`、`fdisk/parted/wipefs`、改根目录权限、fork bomb 等同步拦截；多行脚本、`&`、引号/转义、路径变体、`$()`/`eval` 都会先还原再判断；其他命令交给 DSH 审批 |
 
 **不做**：诊断包、HTTP 探测、跨主机文件分发、远程 IDE/SSHFS/透明代理（远程文件能力是显式的 `remote_*` 工具，不把本地 `read`/`write` 隐式重定向到远端）、命令分级（allow/guarded）、AI 风险解释和审计。
@@ -72,7 +73,7 @@ npm run pack
 @web-1 看下磁盘和内存
 ```
 
-模型会调用 `remote_bash({ server: "web-1", command })`（Windows 目标是 `remote_pwsh`），命令实际跑在目标上。`read` / `write` / `edit` / `glob` / `grep` 仍然作用于本机；要读写远程文件，模型会改用 `remote_read` / `remote_glob` / `remote_grep`（写入需在插件管理里打开「允许远程写入」）：
+模型会调用 `remote_bash({ server: "web-1", command })`（Windows 目标是 `remote_pwsh`），命令实际跑在目标上。`read` / `write` / `edit` / `glob` / `grep` 仍然作用于本机；要读写远程文件，模型会改用 `remote_read` / `remote_glob` / `remote_grep`（写入需在 **设置 → 远程工作台 → 设置** 里打开「允许远程写入」）：
 
 ```
 @web-1 把 /etc/nginx/nginx.conf 里 worker_connections 改成 2048，改完 nginx -t
@@ -114,7 +115,7 @@ npm run pack
 - **composer pill 与后台任务**：pill 只在工具调用开始/结束时更新；`run_in_background` 的进程在工具返回后继续运行，pill 不会保持“执行中”，这不代表远端进程已结束。
 - **并发由 DSH 调度**：`remote_exec` 显式声明并行安全，因此一次批量任务会真正并发（受 `batchConcurrency` 上限约束）；原生 `bash` 与 `remote_bash` / `remote_pwsh` 仍是 exclusive 工具，同一轮里的多个 shell 调用按 DSH 调度串行。插件为单台服务器提供最多 6 条并发通道。
 - **目标标识**：DSH 的工具卡片是官方渲染且没有装饰插槽，插件不替换卡片；远程调用的目标由工具参数（`server`）与结果里的 `target` / `cwd` 行体现，composer 下方的 pill 另提供本会话执行次数与执行中的实时目标。
-- **侧边栏开关**：开关存放在 `~/.dsh/ssh-workbench/prefs.json`，在插件管理里保存后当前窗口立即生效；关闭时左侧导航不再出现远程工作台入口，右侧栏的「远程工作台」「远程文件」页签保持不变。
+- **侧边栏开关**：开关存放在 `~/.dsh/ssh-workbench/prefs.json`，在 **设置 → 远程工作台 → 设置** 里切换后当前窗口立即生效；关闭时左侧导航不再出现远程工作台入口，右侧栏的「远程工作台」「远程文件」页签保持不变。三个功能开关（侧边栏显示、允许远程写入、系统文件层级模式）都集中在这里，不再出现在插件管理页。
 - **终端生命周期**：终端会话跟随工作台页面/页签，关闭页签或离开工作台会结束会话；页面刷新/关闭时通过 `sendBeacon` 尽力补发关闭，但进程崩溃或 Host 异常退出后仍依赖 30 分钟空闲回收（尚未做跨页面保活或重连恢复）。本地终端依赖 Host 的 PTY 服务，不可用时给出提示。
 - **本地文件边界**：工作台的本地文件面板与本地终端默认以**本地用户主目录**为根（`$HOME`，与常规 SSH 客户端的「本地」面板一致，面包屑显示真实路径），越界路径与指向外部的符号链接都会被拒绝；需要固定其他目录时用 `localRoot` 配置（绝对路径或 `~/...`），需要操作主目录以外的本地路径时用本地终端。远程文件仍走 SFTP，远程文件面板默认打开登录 home。
 - **终端渲染资源**：xterm 随客户端 bundle 内置（`vendor/xterm.js` 只是构建输入，不再有运行时脚本路由），不依赖额外脚本路由或 CSP 放行；首次打开工作台时加载。
@@ -137,8 +138,8 @@ npm run pack
 | `maxBatchOutputBytes` | `262144` | 一次 `remote_exec` 所有任务共享的 stdout/stderr 总预算 |
 | `remoteFileReadBytes` | `262144` | `remote_read` 单次读取上限（字节） |
 | `remoteFileEditBytes` | `2097152` | `remote_write` / `remote_edit` 的文件上限（字节） |
-| `remoteFileWrite` | `false` | `remote_write` / `remote_edit` 的默认开关；插件管理里的「允许远程写入」可覆盖它，默认关闭 |
-| `systemFileHierarchy` | `false` | 系统「工作区文件」是否使用插件的层级浏览器；插件管理里的「系统文件浏览使用层级模式」可覆盖它 |
+| `remoteFileWrite` | `false` | `remote_write` / `remote_edit` 的默认开关；**设置 → 远程工作台 → 设置** 里的「允许远程写入」可覆盖它，默认关闭 |
+| `systemFileHierarchy` | `false` | 系统「工作区文件」是否使用插件的层级浏览器；**设置 → 远程工作台 → 设置** 里的「系统文件浏览使用层级模式」可覆盖它 |
 | `remoteGlobMaxResults` | `200` | `remote_glob` 结果上限 |
 | `remoteGlobMaxDepth` | `4` | `remote_glob` 递归深度上限 |
 | `remoteGrepMaxResults` | `200` | `remote_grep` 结果上限 |
@@ -153,7 +154,7 @@ npm run pack
 | `targetContext` | `true` | 按需注入：仅当会话 `@` 过纳管资源、调用过远程工具或已有资源上下文时，才注入资源清单与 `@资源名` 提示；普通对话不注入。关掉后一律不注入（工具仍可显式调用） |
 | `localRoot` | `""`（空 = 用户主目录） | 工作台本地文件面板与本地终端的根目录；必须是绝对路径或 `~/...`，非法值回退用户主目录 |
 
-> 右侧栏的工作台开关不在 `cordis.patch.yml` 里，而是在 **插件管理 → 远程工作台** 页面里的「在侧边栏显示远程工作台」；它只影响 UI 入口，不影响模型工具。
+> 右侧栏的工作台开关不在 `cordis.patch.yml` 里，而是在 **设置 → 远程工作台 → 设置** 里的「在侧边栏显示远程工作台」；它只影响 UI 入口，不影响模型工具。
 
 示例：
 

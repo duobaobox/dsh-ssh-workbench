@@ -157,7 +157,7 @@ test('client apply registers settings, right-panel body and sidebar tab type', (
   exports.apply(ctx)
   const slots = registered.map((entry) => entry.slot)
   assert.ok(slots.includes('settings.section'), 'missing settings.section')
-  assert.ok(slots.includes('plugins.bundle.config'), 'missing bundle config page')
+  assert.ok(!slots.includes('plugins.bundle.config'), 'plugin-manager switches moved into the settings page')
   const settingsEntry = registered.find((entry) => entry.slot === 'settings.section')
   const settingsElement = settingsEntry.component({ t: (key) => key })
   const settingsPage = settingsElement.type(settingsElement.props)
@@ -353,11 +353,33 @@ test('the sidebar switch removes the workbench rail entry but keeps the rest', (
   exports.apply(ctx)
   const slots = registered.map((entry) => entry.slot)
   assert.ok(slots.includes('settings.section'), 'settings section stays available')
-  assert.ok(slots.includes('plugins.bundle.config'), 'the switch page must stay reachable')
+  assert.ok(!slots.includes('plugins.bundle.config'), 'the moved switches live in settings.section')
   assert.ok(slots.includes('conversation.input.activity'), 'composer bridge is not a sidebar surface')
   assert.ok(!slots.includes('sidebar.panellist'), 'no left rail row while the switch is off')
   assert.ok(!slots.includes('main'), 'no workbench page while the switch is off')
   assert.ok(slots.includes('sidebarRightTabs'), 'the right sidebar is not controlled by this switch')
+})
+
+test('resource categories, plaintext password view and the settings tab are wired', () => {
+  // Category tabs: a free-text server.group feeds a filterable segmented bar.
+  assert.match(bundleSource, /'panel\.group': '分类'/)
+  assert.match(bundleSource, /'settings\.tabSettings': '设置'/)
+  assert.match(bundleSource, /data-sdh-group-tabs/)
+  assert.match(bundleSource, /data-sdh-group-tab/)
+  assert.match(bundleSource, /panel\.groupFilterLabel/)
+  assert.match(bundleSource, /const groupTabs = \[\{ key: 'all'/)
+  assert.match(bundleSource, /group: form\.group\.trim\(\)/)
+  assert.match(bundleSource, /data-sdh-settings-tab/)
+  // The edit form reads one stored password on demand and shows it in clear.
+  assert.match(bundleSource, /post\('\/server\/credential\/reveal', \{ ref: server\.id \|\| server\.name \}\)/)
+  assert.match(bundleSource, /const \[showPassword, setShowPassword\] = useState\(true\)/)
+  assert.match(bundleSource, /settings\.passwordLoadFailed/)
+  // The three switches now live inside the settings page, not plugin manager.
+  assert.match(bundleSource, /h\(SidebarSettingsForm, \{ t, onApply: props\.onApply \}\)/)
+  assert.doesNotMatch(bundleSource, /slots\.inject\('plugins\.bundle\.config'/)
+  // Settings navigation scans the portal dialog, not the page behind it.
+  assert.match(bundleSource, /const dialog = \(\) => Array\.from\(document\.querySelectorAll\('\[role="dialog"\]\[aria-modal="true"\]'\)\)/)
+  assert.match(bundleSource, /dlg\.querySelectorAll\('button, \[role="tab"\], \[role="menuitem"\], a'\)/)
 })
 
 // Regression guards for the workbench defects fixed in the v1.3.7 QA round. The
@@ -803,5 +825,3 @@ test('the terminal button opens a workbench bottom row in the conversation colum
   assert.match(page, /openTab\('remote', \{ name: serverName \}\)/)
   assert.match(page, /handledOpenSeqRef/)
 })
-
-

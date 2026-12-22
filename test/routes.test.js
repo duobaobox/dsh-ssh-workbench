@@ -31,6 +31,7 @@ function makeReq(method, url, body) {
 }
 
 function makeDeps() {
+  const secretsMap = new Map()
   const state = {
     servers: [normalizeServer({ name: 'web-1', host: '10.0.0.5', tags: ['prod'], authRef: { type: 'sshKey', path: '~/.ssh/id_ed25519' } })],
     trusted: [],
@@ -116,7 +117,12 @@ function makeDeps() {
       warm: (server) => state.warmed.push(server.name),
       invalidate: (serverId) => state.invalidated.push(serverId),
     },
-    secrets: { has: () => true, set() {} },
+    secrets: {
+      has: (key) => secretsMap.has(key),
+      get: (key) => secretsMap.get(key),
+      set: (key, value) => { secretsMap.set(key, value) },
+      delete: (key) => secretsMap.delete(key),
+    },
     activity: {
       entries: [],
       append(entry) {
@@ -339,6 +345,18 @@ test('routes create, update, test, trust and delete servers', async () => {
   const dbRow = afterCredential.json.servers.find((entry) => entry.name === 'db-1')
   assert.equal(dbRow.authType, 'password')
   assert.equal(dbRow.dialect, 'posix', 'state rows expose the effective dialect')
+  assert.equal('password' in dbRow, false, 'the inventory must not embed plaintext passwords')
+  // The edit form reads one stored password explicitly; the default state
+  // and the whole-inventory endpoints never carry it.
+  const revealed = await call(handler, 'POST', '/dsh-ssh-workbench/server/credential/reveal', { ref: 'db-1' })
+  assert.equal(revealed.status, 200)
+  assert.equal(revealed.json.password, 'secret')
+  const keyRow = await call(handler, 'POST', '/dsh-ssh-workbench/server/credential/reveal', { ref: 'web-1' })
+  assert.equal(keyRow.status, 200)
+  assert.equal(keyRow.json.password, null, 'key-auth servers have no password to reveal')
+  const unknownReveal = await call(handler, 'POST', '/dsh-ssh-workbench/server/credential/reveal', { ref: 'nope' })
+  assert.equal(unknownReveal.status, 404)
+  assert.ok(FETCH_ROUTES.some((route) => route.path === '/dsh-ssh-workbench/server/credential/reveal'))
   const raw = await call(handler, 'GET', '/dsh-ssh-workbench/servers')
   assert.equal(raw.json.servers.find((entry) => entry.name === 'db-1').authRef.type, 'password')
 
