@@ -7,6 +7,7 @@ import { Readable } from 'node:stream'
 
 import { createRoutes, connectionRoute, registerRoutes, FETCH_ROUTES } from '../lib/routes.js'
 import { normalizeServer } from '../lib/core/store.js'
+import { ALL_TAB, NONE_TAB, categoryTab } from '../lib/core/categories.js'
 
 function makeRes() {
   return {
@@ -45,6 +46,7 @@ function makeDeps() {
     running: { count: 0, servers: [] },
     prefs: { sidebar: true },
     categories: [],
+    tabs: [ALL_TAB, NONE_TAB],
     terminals: [],
     localfsCalls: [],
     sftpHomeCalls: [],
@@ -163,10 +165,11 @@ function makeDeps() {
       },
     },
     categories: {
-      load: () => state.categories.slice(),
-      save: (names) => {
-        state.categories = [...names]
-        return state.categories
+      load: () => ({ categories: state.categories.slice(), tabs: state.tabs.slice() }),
+      save: (layout) => {
+        state.categories = [...layout.categories]
+        state.tabs = [...layout.tabs]
+        return { categories: state.categories.slice(), tabs: state.tabs.slice() }
       },
     },
     terminals: {
@@ -383,28 +386,35 @@ test('routes manage ordered categories and keep server assignments in sync', asy
   const first = await call(handler, 'POST', '/dsh-ssh-workbench/categories/create', { name: '工作' })
   assert.equal(first.status, 200)
   assert.deepEqual(first.json.categories, ['工作'])
+  assert.deepEqual(first.json.tabs, [categoryTab('工作'), ALL_TAB, NONE_TAB], 'default order puts user labels before all/none')
   const second = await call(handler, 'POST', '/dsh-ssh-workbench/categories/create', { name: '个人' })
   assert.deepEqual(second.json.categories, ['工作', '个人'])
+  assert.deepEqual(second.json.tabs, [categoryTab('工作'), categoryTab('个人'), ALL_TAB, NONE_TAB])
   const duplicate = await call(handler, 'POST', '/dsh-ssh-workbench/categories/create', { name: '个人' })
   assert.equal(duplicate.status, 409)
 
   await call(handler, 'POST', '/dsh-ssh-workbench/server/update', { ref: 'web-1', patch: { group: '工作' } })
   const stateBefore = await call(handler, 'GET', '/dsh-ssh-workbench/state')
   assert.deepEqual(stateBefore.json.categories, ['工作', '个人'])
+  assert.deepEqual(stateBefore.json.tabs, [categoryTab('工作'), categoryTab('个人'), ALL_TAB, NONE_TAB])
   assert.equal(stateBefore.json.servers[0].group, '工作')
   assert.deepEqual((await call(handler, 'GET', '/dsh-ssh-workbench/categories')).json.categories, ['工作', '个人'])
 
-  const reordered = await call(handler, 'POST', '/dsh-ssh-workbench/categories/reorder', { categories: ['个人', '工作'] })
+  const nextTabs = [categoryTab('个人'), ALL_TAB, categoryTab('工作'), NONE_TAB]
+  const reordered = await call(handler, 'POST', '/dsh-ssh-workbench/categories/reorder', { tabs: nextTabs })
   assert.equal(reordered.status, 200)
   assert.deepEqual(reordered.json.categories, ['个人', '工作'])
-  const badReorder = await call(handler, 'POST', '/dsh-ssh-workbench/categories/reorder', { categories: ['个人'] })
+  assert.deepEqual(reordered.json.tabs, nextTabs, 'fixed all/none tabs can be moved too')
+  const badReorder = await call(handler, 'POST', '/dsh-ssh-workbench/categories/reorder', { tabs: nextTabs.slice(0, -1) })
   assert.equal(badReorder.status, 400)
+  assert.deepEqual(state.tabs, nextTabs)
   assert.deepEqual(state.categories, ['个人', '工作'])
 
   const renamed = await call(handler, 'POST', '/dsh-ssh-workbench/categories/rename', { from: '工作', to: '公司' })
   assert.equal(renamed.status, 200)
   assert.equal(renamed.json.updated, 1)
   assert.deepEqual(renamed.json.categories, ['个人', '公司'])
+  assert.deepEqual(renamed.json.tabs, [categoryTab('个人'), ALL_TAB, categoryTab('公司'), NONE_TAB])
   assert.equal(state.servers.find((server) => server.name === 'web-1').group, '公司')
   const renameToExisting = await call(handler, 'POST', '/dsh-ssh-workbench/categories/rename', { from: '公司', to: '个人' })
   assert.equal(renameToExisting.status, 409)
@@ -413,6 +423,7 @@ test('routes manage ordered categories and keep server assignments in sync', asy
   assert.equal(removed.status, 200)
   assert.equal(removed.json.unassigned, 1)
   assert.deepEqual(removed.json.categories, ['个人'])
+  assert.deepEqual(removed.json.tabs, [categoryTab('个人'), ALL_TAB, NONE_TAB])
   assert.equal(state.servers.find((server) => server.name === 'web-1').group, '')
 })
 

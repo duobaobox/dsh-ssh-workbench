@@ -12,7 +12,7 @@ lib/
 └── core/
     ├── mentions.js          每会话 @ 提示：mention 解析、去重、历史恢复（不绑定执行目标）
     ├── managed-context.js   agent/pre-step：按需注入资源清单与 @ 提示上下文（只用于与纳管资源相关的会话）
-    ├── categories.js        独立的分类顺序表（创建/改名/删除/排序由 routes 维护，旧 group 值自动并入）
+    ├── categories.js        独立的分类与标签顺序文档（v2：categories + tabs；含全部/未分类两个可移动固定标签，旧数组和旧 group 值自动迁移）
     ├── posix-shell.js       POSIX 远程 shell 辅助：workdir、超时包装
     ├── remote-shell-tool.js 显式 server 的 remote_bash / remote_pwsh 工具
     ├── remote-exec-tool.js  插件自有 remote_exec：显式目标、一轮 fan-out、并发池、逐任务 guard/超时/输出

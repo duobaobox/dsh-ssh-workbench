@@ -11,8 +11,9 @@
 ### 新增
 
 - **分类管理**：设置页「纳管资源」工具栏新增「管理分类」按钮。弹窗可创建、重命名、删除、上移/下移分类，顺序持久化到 `~/.dsh/ssh-workbench/categories.json`；删除分类会把使用它的资源置为未分类，重命名会同步改写资源引用。
+- **标签顺序（含全部/未分类）**：标签顺序升级为 v2 布局（`categories` + `tabs`），「全部」「未分类」也作为可移动的固定标签出现在管理列表中；**默认顺序改为 用户分类 → 全部 → 未分类**（此前全部在最前）。`/categories/reorder` 改为接收完整 `tabs` 顺序，重排后用户分类顺序跟随标签顺序；旧的扁平分类数组自动迁移成新默认顺序，旧的既有用户分类保持原次序。
 - **资源排序**：设置页资源行在「编辑」前新增上移/下移图标按钮，按当前筛选结果逐行调整顺序，完整顺序写回资源库并同步到右侧栏。
-- **分类接口**：新增 `/categories`（GET）及 `/categories/create|rename|remove|reorder`、`/server/reorder`；`/state` 同步返回有效分类顺序。
+- **分类接口**：新增 `/categories`（GET）及 `/categories/create|rename|remove|reorder`、`/server/reorder`；`/state` 同步返回有效分类与 `tabs` 顺序；固定标签使用 `@all` / `@none`，用户分类标签使用 `cat:<name>`。
 
 ### 改进
 

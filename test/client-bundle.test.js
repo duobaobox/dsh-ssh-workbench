@@ -367,7 +367,9 @@ test('resource categories, plaintext password view and the settings tab are wire
   assert.match(bundleSource, /data-sdh-group-tabs/)
   assert.match(bundleSource, /data-sdh-group-tab/)
   assert.match(bundleSource, /panel\.groupFilterLabel/)
-  assert.match(bundleSource, /const groupTabs = \[\{ key: 'all'/)
+  assert.match(bundleSource, /const groupTabs = \[\]/)
+  assert.match(bundleSource, /const CATEGORY_TAB_ALL = '@all'/)
+  assert.match(bundleSource, /for \(const token of Array\.isArray\(categoryTabOrder\) \? categoryTabOrder : \[\]\) addTabToken\(token\)/)
   assert.match(bundleSource, /group: form\.group\.trim\(\)/)
   assert.match(bundleSource, /data-sdh-settings-tab/)
   // The edit form reads one stored password on demand and shows it in clear.
@@ -382,6 +384,11 @@ test('resource categories, plaintext password view and the settings tab are wire
   assert.match(bundleSource, /post\('\/categories\/rename'/)
   assert.match(bundleSource, /post\('\/categories\/remove'/)
   assert.match(bundleSource, /post\('\/categories\/reorder'/)
+  assert.match(bundleSource, /const moveTab = async \(token, direction\) =>/)
+  assert.match(bundleSource, /post\('\/categories\/reorder', \{ tabs: next \}\)/)
+  assert.match(bundleSource, /\.\.\.groupTabs\.map\(\(tab, index\) =>/)
+  assert.match(bundleSource, /const special = tab\.special === true/)
+  assert.match(bundleSource, /: \[\.\.\.moveButtons, \.\.\.editButtons\]/)
   // The resource form picks an existing category instead of typing a new one.
   assert.doesNotMatch(bundleSource, /inputFor\('group'/)
   assert.match(bundleSource, /\.\.\.groupNames\.map\(\(name\) => \(\{ value: name, label: name \}\)\)/)

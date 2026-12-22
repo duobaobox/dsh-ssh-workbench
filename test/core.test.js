@@ -7,7 +7,19 @@ import path from 'node:path'
 import { normalizeServer, saveServers, loadServers } from '../lib/core/store.js'
 import { createSecretStore } from '../lib/core/secrets.js'
 import { createKnownHosts } from '../lib/core/known-hosts.js'
-import { loadCategories, mergeCategoriesWithServers, normalizeCategories, saveCategories } from '../lib/core/categories.js'
+import {
+  ALL_TAB,
+  NONE_TAB,
+  categoryTab,
+  defaultTabOrder,
+  loadCategories,
+  loadCategoryLayout,
+  mergeCategoriesWithServers,
+  normalizeCategories,
+  normalizeTabOrder,
+  saveCategories,
+  saveCategoryLayout,
+} from '../lib/core/categories.js'
 import { classifyCommand } from '../lib/core/gate.js'
 import { isBenignReadOnlyExit, parseFacts } from '../lib/core/ssh.js'
 import { classifyExecFailure, suggestedActionFor } from '../lib/core/errors.js'
@@ -65,6 +77,21 @@ test('categories keep their managed order and absorb legacy groups', () => {
   assert.deepEqual(mergeCategoriesWithServers([], [{ group: '工作' }, { group: '个人' }]), ['个人', '工作'])
   assert.deepEqual(normalizeCategories(undefined), [])
   assert.deepEqual(loadCategories(path.join(dir, 'missing.json')), [])
+  // Default layout: user categories first, then all, then none.
+  assert.deepEqual(defaultTabOrder(['个人', '工作']), [categoryTab('个人'), categoryTab('工作'), ALL_TAB, NONE_TAB])
+  const custom = saveCategoryLayout({
+    categories: ['个人', '工作'],
+    tabs: [categoryTab('个人'), ALL_TAB, categoryTab('工作'), NONE_TAB],
+  }, path.join(dir, 'layout.json'))
+  assert.deepEqual(custom.tabs, [categoryTab('个人'), ALL_TAB, categoryTab('工作'), NONE_TAB])
+  assert.deepEqual(loadCategoryLayout(path.join(dir, 'layout.json')), custom)
+  assert.deepEqual(normalizeTabOrder(['bogus', ALL_TAB], ['个人']), [categoryTab('个人'), ALL_TAB, NONE_TAB])
+  // The v1.7.16 flat-array file migrates to the new default order.
+  fs.writeFileSync(path.join(dir, 'legacy.json'), JSON.stringify(['个人', '工作']))
+  assert.deepEqual(loadCategoryLayout(path.join(dir, 'legacy.json')), {
+    categories: ['个人', '工作'],
+    tabs: [categoryTab('个人'), categoryTab('工作'), ALL_TAB, NONE_TAB],
+  })
 })
 
 test('secrets round-trip without plaintext on disk', () => {
