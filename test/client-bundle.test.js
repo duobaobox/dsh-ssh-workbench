@@ -372,9 +372,14 @@ test('resource categories, plaintext password view and the settings tab are wire
   assert.match(bundleSource, /for \(const token of Array\.isArray\(categoryTabOrder\) \? categoryTabOrder : \[\]\) addTabToken\(token\)/)
   assert.match(bundleSource, /group: form\.group\.trim\(\)/)
   assert.match(bundleSource, /data-sdh-settings-tab/)
-  // The edit form reads one stored password on demand and shows it in clear.
+  // The edit form reads one stored password on demand, but the input starts
+  // hidden every time and only the explicit eye click reveals it.
   assert.match(bundleSource, /post\('\/server\/credential\/reveal', \{ ref: server\.id \|\| server\.name \}\)/)
-  assert.match(bundleSource, /const \[showPassword, setShowPassword\] = useState\(true\)/)
+  assert.match(bundleSource, /const \[showPassword, setShowPassword\] = useState\(false\)/)
+  assert.ok((bundleSource.match(/setShowPassword\(false\)/g) || []).length >= 3)
+  assert.doesNotMatch(bundleSource, /setShowPassword\(true\)/)
+  assert.match(bundleSource, /type: showPassword \? 'text' : 'password'/)
+  assert.match(bundleSource, /onClick: \(\) => setShowPassword\(\(value\) => !value\)/)
   assert.match(bundleSource, /settings\.passwordLoadFailed/)
   // Categories are managed in one dialog: create, rename, remove and reorder.
   assert.match(bundleSource, /'settings\.manageCategories': '管理分类'/)
