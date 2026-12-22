@@ -361,7 +361,7 @@ test('the sidebar switch removes the workbench rail entry but keeps the rest', (
 })
 
 test('resource categories, plaintext password view and the settings tab are wired', () => {
-  // Category tabs: a free-text server.group feeds a filterable segmented bar.
+  // Category tabs: the ordered Host category list drives a filterable bar.
   assert.match(bundleSource, /'panel\.group': '分类'/)
   assert.match(bundleSource, /'settings\.tabSettings': '设置'/)
   assert.match(bundleSource, /data-sdh-group-tabs/)
@@ -374,6 +374,26 @@ test('resource categories, plaintext password view and the settings tab are wire
   assert.match(bundleSource, /post\('\/server\/credential\/reveal', \{ ref: server\.id \|\| server\.name \}\)/)
   assert.match(bundleSource, /const \[showPassword, setShowPassword\] = useState\(true\)/)
   assert.match(bundleSource, /settings\.passwordLoadFailed/)
+  // Categories are managed in one dialog: create, rename, remove and reorder.
+  assert.match(bundleSource, /'settings\.manageCategories': '管理分类'/)
+  assert.match(bundleSource, /data-sdh-category-row/)
+  assert.match(bundleSource, /data-sdh-category-input/)
+  assert.match(bundleSource, /post\('\/categories\/create'/)
+  assert.match(bundleSource, /post\('\/categories\/rename'/)
+  assert.match(bundleSource, /post\('\/categories\/remove'/)
+  assert.match(bundleSource, /post\('\/categories\/reorder'/)
+  // The resource form picks an existing category instead of typing a new one.
+  assert.doesNotMatch(bundleSource, /inputFor\('group'/)
+  assert.match(bundleSource, /\.\.\.groupNames\.map\(\(name\) => \(\{ value: name, label: name \}\)\)/)
+  // Resource order controls write the complete inventory order back to the Host.
+  assert.match(bundleSource, /post\('\/server\/reorder'/)
+  assert.match(bundleSource, /const moveServer = async \(server, direction\) =>/)
+  assert.match(bundleSource, /settings\.moveUp/)
+  assert.match(bundleSource, /iconMoveUp\(\)/)
+  // The card no longer repeats the category chip, and trust is a compact icon.
+  assert.doesNotMatch(bundleSource, /groupNameOf\(server\)\s*\n\s*\? h\('span', \{ style: \{ \.\.\.panelUi\.chip/)
+  assert.match(bundleSource, /data-sdh-trust/)
+  assert.match(bundleSource, /iconTrust\(isKnown\)/)
   // The three switches now live inside the settings page, not plugin manager.
   assert.match(bundleSource, /h\(SidebarSettingsForm, \{ t, onApply: props\.onApply \}\)/)
   assert.doesNotMatch(bundleSource, /slots\.inject\('plugins\.bundle\.config'/)

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { normalizeServer, saveServers, loadServers } from '../lib/core/store.js'
 import { createSecretStore } from '../lib/core/secrets.js'
 import { createKnownHosts } from '../lib/core/known-hosts.js'
+import { loadCategories, mergeCategoriesWithServers, normalizeCategories, saveCategories } from '../lib/core/categories.js'
 import { classifyCommand } from '../lib/core/gate.js'
 import { isBenignReadOnlyExit, parseFacts } from '../lib/core/ssh.js'
 import { classifyExecFailure, suggestedActionFor } from '../lib/core/errors.js'
@@ -46,6 +47,24 @@ test('server records reject unusable input', () => {
   assert.throws(() => normalizeServer({ name: 'x', host: '', authRef: { type: 'sshKey', path: 'k' } }), /host/)
   assert.throws(() => normalizeServer({ name: '', host: 'h', authRef: { type: 'sshKey', path: 'k' } }), /name/)
   assert.throws(() => normalizeServer({ name: 'x', host: 'h', authRef: { type: 'agent' } }), /authRef/)
+})
+
+test('categories keep their managed order and absorb legacy groups', () => {
+  const dir = tmpDir()
+  const file = path.join(dir, 'categories.json')
+  const saved = saveCategories(['  工作 ', '个人', '工作', '', '家庭'], file)
+  assert.deepEqual(saved, ['工作', '个人', '家庭'])
+  assert.deepEqual(loadCategories(file), ['工作', '个人', '家庭'])
+  const merged = mergeCategoriesWithServers(['个人', '家庭'], [
+    { name: 'a', group: '工作' },
+    { name: 'b', group: '个人' },
+    { name: 'c', group: '' },
+    { name: 'd', group: '新分类' },
+  ])
+  assert.deepEqual(merged, ['个人', '家庭', '工作', '新分类'])
+  assert.deepEqual(mergeCategoriesWithServers([], [{ group: '工作' }, { group: '个人' }]), ['个人', '工作'])
+  assert.deepEqual(normalizeCategories(undefined), [])
+  assert.deepEqual(loadCategories(path.join(dir, 'missing.json')), [])
 })
 
 test('secrets round-trip without plaintext on disk', () => {

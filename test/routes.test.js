@@ -44,6 +44,7 @@ function makeDeps() {
     targetState: { candidates: [], version: 0 },
     running: { count: 0, servers: [] },
     prefs: { sidebar: true },
+    categories: [],
     terminals: [],
     localfsCalls: [],
     sftpHomeCalls: [],
@@ -159,6 +160,13 @@ function makeDeps() {
       save: (patch) => {
         state.prefs = { ...state.prefs, ...patch }
         return state.prefs
+      },
+    },
+    categories: {
+      load: () => state.categories.slice(),
+      save: (names) => {
+        state.categories = [...names]
+        return state.categories
       },
     },
     terminals: {
@@ -366,6 +374,74 @@ test('routes create, update, test, trust and delete servers', async () => {
 
   const missing = await call(handler, 'POST', '/dsh-ssh-workbench/server/remove', { ref: 'nope' })
   assert.equal(missing.status, 404)
+})
+
+test('routes manage ordered categories and keep server assignments in sync', async () => {
+  const { deps, state } = makeDeps()
+  const handler = createRoutes(deps)
+
+  const first = await call(handler, 'POST', '/dsh-ssh-workbench/categories/create', { name: '工作' })
+  assert.equal(first.status, 200)
+  assert.deepEqual(first.json.categories, ['工作'])
+  const second = await call(handler, 'POST', '/dsh-ssh-workbench/categories/create', { name: '个人' })
+  assert.deepEqual(second.json.categories, ['工作', '个人'])
+  const duplicate = await call(handler, 'POST', '/dsh-ssh-workbench/categories/create', { name: '个人' })
+  assert.equal(duplicate.status, 409)
+
+  await call(handler, 'POST', '/dsh-ssh-workbench/server/update', { ref: 'web-1', patch: { group: '工作' } })
+  const stateBefore = await call(handler, 'GET', '/dsh-ssh-workbench/state')
+  assert.deepEqual(stateBefore.json.categories, ['工作', '个人'])
+  assert.equal(stateBefore.json.servers[0].group, '工作')
+  assert.deepEqual((await call(handler, 'GET', '/dsh-ssh-workbench/categories')).json.categories, ['工作', '个人'])
+
+  const reordered = await call(handler, 'POST', '/dsh-ssh-workbench/categories/reorder', { categories: ['个人', '工作'] })
+  assert.equal(reordered.status, 200)
+  assert.deepEqual(reordered.json.categories, ['个人', '工作'])
+  const badReorder = await call(handler, 'POST', '/dsh-ssh-workbench/categories/reorder', { categories: ['个人'] })
+  assert.equal(badReorder.status, 400)
+  assert.deepEqual(state.categories, ['个人', '工作'])
+
+  const renamed = await call(handler, 'POST', '/dsh-ssh-workbench/categories/rename', { from: '工作', to: '公司' })
+  assert.equal(renamed.status, 200)
+  assert.equal(renamed.json.updated, 1)
+  assert.deepEqual(renamed.json.categories, ['个人', '公司'])
+  assert.equal(state.servers.find((server) => server.name === 'web-1').group, '公司')
+  const renameToExisting = await call(handler, 'POST', '/dsh-ssh-workbench/categories/rename', { from: '公司', to: '个人' })
+  assert.equal(renameToExisting.status, 409)
+
+  const removed = await call(handler, 'POST', '/dsh-ssh-workbench/categories/remove', { name: '公司' })
+  assert.equal(removed.status, 200)
+  assert.equal(removed.json.unassigned, 1)
+  assert.deepEqual(removed.json.categories, ['个人'])
+  assert.equal(state.servers.find((server) => server.name === 'web-1').group, '')
+})
+
+test('routes persist the user-defined resource order', async () => {
+  const { deps, state } = makeDeps()
+  const handler = createRoutes(deps)
+  const created = await call(handler, 'POST', '/dsh-ssh-workbench/server/create', {
+    record: {
+      name: 'db-1',
+      host: '10.0.0.6',
+      username: 'root',
+      platform: 'posix',
+      authRef: { type: 'sshKey', path: '~/.ssh/id_ed25519' },
+    },
+  })
+  assert.equal(created.status, 200)
+  const before = (await call(handler, 'GET', '/dsh-ssh-workbench/state')).json.servers.map((server) => server.name)
+  assert.deepEqual(before, ['web-1', 'db-1'])
+  const ids = new Map(state.servers.map((server) => [server.name, server.id]))
+  const reordered = await call(handler, 'POST', '/dsh-ssh-workbench/server/reorder', { order: [ids.get('db-1'), ids.get('web-1')] })
+  assert.equal(reordered.status, 200)
+  assert.deepEqual((await call(handler, 'GET', '/dsh-ssh-workbench/state')).json.servers.map((server) => server.name), ['db-1', 'web-1'])
+  const incomplete = await call(handler, 'POST', '/dsh-ssh-workbench/server/reorder', { order: [ids.get('db-1')] })
+  assert.equal(incomplete.status, 400)
+  assert.deepEqual(state.servers.map((server) => server.name), ['db-1', 'web-1'])
+  assert.ok(FETCH_ROUTES.some((route) => route.path === '/dsh-ssh-workbench/server/reorder'))
+  for (const suffix of ['create', 'rename', 'remove', 'reorder']) {
+    assert.ok(FETCH_ROUTES.some((route) => route.path === `/dsh-ssh-workbench/categories/${suffix}`))
+  }
 })
 
 test('routes validate bodies and unknown paths', async () => {
