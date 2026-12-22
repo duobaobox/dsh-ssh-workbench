@@ -1,4 +1,4 @@
-# SSH Workbench（dsh-ssh-workbench）架构（v1.7.17）
+# SSH Workbench（dsh-ssh-workbench）架构（v1.7.18）
 
 > 产品定位与用法见 [README.md](../README.md)；本文只讲实现分层。
 
@@ -35,7 +35,7 @@ lib/
     ├── ssh2-loader.js       vendor 内 ssh2 的多路加载（CJS require / ESM import / 清 require.cache / 失败不缓存）
     ├── ssh.js               runtime 门面：exec / test / warm / SFTP
     ├── errors.js            错误分类与建议
-    ├── activity.js          UI 概览用本地操作记录（非审计）
+    ├── activity.js          UI 概览用本地操作记录（非审计，最多 200 条；摘要 200 字 + 可选完整 command）
     ├── prefs.js             侧边栏等 UI 偏好（~/.dsh/ssh-workbench/prefs.json，0600）
     ├── terminals.js         交互终端会话：远程 SSH shell + 本地 PTY，缓冲/轮询/空闲回收
     ├── local-file-api.js    本地文件 API：以合成 __local__ 资源复用同一条 /sftp/* 路由面
@@ -137,7 +137,7 @@ DSH 的内置 shell 工具按宿主平台二选一：POSIX 宿主有 `bash`、�
 
 ## 执行账本
 
-- `activity.js` 记录每次远程调用（`server` / `sessionId` / `durationMs` / `outcome`），是 composer pill 的唯一数据源。
+- `activity.js` 记录每次远程调用（`server` / `sessionId` / `durationMs` / `outcome`，1.7.18 起附完整 `command`），是 composer pill 的唯一数据源；设置页操作日志读取同一份记录（最多 200 条，支持展开展示/筛选/导出 CSV）。
 - `execution-stats.js` 按 Session 聚合出 `{count, servers:[{name,count}]}`；`live-executions.js` 只保存进行中的调用，两者都不参与执行决策，也不写入 Session。
 
 ## 降级行为

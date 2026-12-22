@@ -179,6 +179,16 @@ test('activity records a per-task outcome', async () => {
   assert.match(result.text, /SSH_CHANNEL_FAILED: permission denied/)
   assert.equal(h.activities.length, 1)
   assert.equal(h.activities[0].outcome, 'failed (SSH_CHANNEL_FAILED)')
+  assert.equal(h.activities[0].command, 'cat /root/secret')
+})
+
+test('activity records the full per-task command separately from the list summary', async () => {
+  const h = makeHarness()
+  const command = 'printf ' + 'abcdefghij'.repeat(40)
+  await h.tool.execute({ tasks: [{ server: 'web-1', command }] })
+  assert.equal(h.activities.length, 1)
+  assert.equal(h.activities[0].command, command)
+  assert.equal(h.activities[0].summary, command.slice(0, 200))
 })
 
 test('probe:false skips dialect and timeout probes and passes the connection deadline', async () => {

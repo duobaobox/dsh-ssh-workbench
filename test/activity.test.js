@@ -40,6 +40,10 @@ test('activity store persists session and duration used by the target dock', () 
   const first = store.append({ kind: 'exec', server: 'web-1', outcome: 'success', sessionId: 's1', durationMs: 12.6 })
   assert.equal(first.sessionId, 's1')
   assert.equal(first.durationMs, 13)
+  const longCommand = 'echo ' + 'x'.repeat(400)
+  const withCommand = store.append({ kind: 'exec', server: 'web-1', outcome: 'success', command: longCommand, summary: longCommand.slice(0, 200) })
+  assert.equal(withCommand.command, longCommand)
+  assert.equal(store.list(1)[0].command, longCommand)
 
   // Missing/empty/invalid values are omitted rather than written as junk.
   const second = store.append({ kind: 'exec', server: 'web-1', outcome: 'success', sessionId: '', durationMs: -1 })
@@ -47,8 +51,9 @@ test('activity store persists session and duration used by the target dock', () 
   assert.equal('durationMs' in second, false)
 
   const persisted = JSON.parse(fs.readFileSync(file, 'utf8'))
-  assert.equal(persisted[1].sessionId, 's1')
-  assert.equal(persisted[1].durationMs, 13)
+  assert.equal(persisted[1].command, longCommand)
+  assert.equal(persisted[2].sessionId, 's1')
+  assert.equal(persisted[2].durationMs, 13)
   assert.equal('sessionId' in persisted[0], false)
 })
 

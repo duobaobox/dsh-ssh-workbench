@@ -87,7 +87,18 @@ test('a POSIX server runs over SSH and returns server/cwd/exit/stdout', async ()
   assert.equal(h.activities.length, 1)
   assert.equal(h.activities[0].server, 'web-1')
   assert.equal(h.activities[0].sessionId, 's1')
+  assert.equal(h.activities[0].command, 'df -h')
   assert.equal(typeof h.activities[0].durationMs, 'number')
+})
+
+test('activity keeps the full command for detail while the list summary stays bounded', async () => {
+  const h = makeHarness()
+  const command = 'echo ' + 'abcdefghij'.repeat(40)
+  await h.tool.execute({ server: 'web-1', command }, h.exec())
+  assert.equal(h.activities.length, 1)
+  assert.equal(h.activities[0].command, command)
+  assert.equal(h.activities[0].summary, command.slice(0, 200))
+  assert.ok(h.activities[0].summary.length < command.length)
 })
 
 test('remote_bash run_in_background returns pid + log and does not wait', async () => {

@@ -425,6 +425,18 @@ test('activity log adds local date grouping, type filters, search and clear conf
   assert.match(bundleSource, /activityOutcomeTone\(rawOutcome\)/)
   assert.match(bundleSource, /activityDurationText\(entry\.durationMs\)/)
   assert.match(bundleSource, /onClick: \(\) => setActivityClearOpen\(true\)/)
+  assert.match(bundleSource, /'overview\.activityExportCsv': '导出 CSV'/)
+  assert.match(bundleSource, /data-sdh-activity-export/)
+  assert.match(bundleSource, /data-sdh-activity-toggle/)
+  assert.match(bundleSource, /data-sdh-activity-detail/)
+  assert.match(bundleSource, /data-sdh-activity-summary/)
+  assert.match(bundleSource, /const activityCsv = \(rows\) =>/)
+  assert.match(bundleSource, /text\/csv;charset=utf-8/)
+  assert.match(bundleSource, /return '\\uFEFF' \+ lines\.join\('\\r\\n'\) \+ '\\r\\n'/)
+  assert.match(bundleSource, /const activityCsvCell = \(value\) =>/)
+  assert.match(bundleSource, /activityFullText\(entry\)/)
+  assert.match(bundleSource, /entry\.command/)
+  assert.match(bundleSource, /anchor\.download = /)
 })
 
 // Regression guards for the workbench defects fixed in the v1.3.7 QA round. The
