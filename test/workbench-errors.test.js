@@ -40,6 +40,38 @@ const t = (key, params) => {
   return params ? template.replace('{msg}', params.msg) : template
 }
 
+test('only a complete first-use fingerprint for the selected resource offers trust', () => {
+  const request = new Function(`${extractFunction('firstUseRequest')}; return firstUseRequest`)()
+  const hostKeyTarget = { name: 'web', id: 's1', host: 'web.example', port: 22 }
+  const fingerprint = '9a'.repeat(32)
+  const cause = { code: 'HOST_KEY_UNKNOWN', fingerprint, hostKeyTarget }
+  assert.deepEqual(request(cause, 'web'), { ref: 's1', firstUseTarget: hostKeyTarget, fingerprint })
+  assert.equal(request(cause, 'other'), null)
+  assert.equal(request({ ...cause, hostKeyTarget: undefined }, 'web'), null)
+  assert.equal(request({ ...cause, fingerprint: '' }, 'web'), null)
+  assert.equal(request({ ...cause, fingerprint: fingerprint.slice(0, 32) }, 'web'), null)
+  for (const code of ['HOST_KEY_MISMATCH', 'AUTH_FAILED', 'NETWORK']) {
+    assert.equal(request({ ...cause, code }, 'web'), null)
+  }
+})
+
+test('connection tests distinguish first use, changed keys and regular errors', () => {
+  const prompt = new Function(`${extractFunction('testTrustPrompt')}; return testTrustPrompt`)()
+  const target = { id: 's1', name: 'web', host: 'web.example', port: 22 }
+  const fingerprint = 'a2'.repeat(32)
+  const previous = 'a2'.repeat(31) + 'a3'
+  const known = new Map([['web.example:22', previous]])
+  const first = { ok: false, errorCode: 'HOST_KEY_UNKNOWN', fingerprint: 'SHA256:' + fingerprint.toUpperCase() }
+  const changed = { ...first, errorCode: 'HOST_KEY_MISMATCH' }
+  assert.deepEqual(prompt(target, first, new Map()), { target, fingerprint, previous: undefined, changed: false })
+  assert.deepEqual(prompt(target, changed, known), { target, fingerprint, previous, changed: true })
+  assert.equal(prompt(target, changed, new Map()), null)
+  assert.equal(prompt(target, { ...changed, fingerprint: previous }, known), null)
+  assert.equal(prompt(target, { ...first, fingerprint: fingerprint.slice(0, 32) }, known), null)
+  assert.equal(prompt(target, { ...first, ok: true }, known), null)
+  assert.equal(prompt(target, { ...first, errorCode: 'AUTH_FAILED' }, known), null)
+})
+
 test('the ssh2 handshake timeout is localized like any other connect failure', () => {
   assert.equal(
     map(t, 'Timed out while waiting for handshake'),

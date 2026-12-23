@@ -7,6 +7,7 @@ import { Readable } from 'node:stream'
 
 import { createRoutes, connectionRoute, registerRoutes, FETCH_ROUTES } from '../lib/routes.js'
 import { normalizeServer } from '../lib/core/store.js'
+import { SshError } from '../lib/core/errors.js'
 import { ALL_TAB, NONE_TAB, categoryTab } from '../lib/core/categories.js'
 
 function makeRes() {
@@ -280,6 +281,33 @@ test('routes expose and toggle the hierarchical system file browser preference',
 
   const empty = await call(handler, 'POST', '/dsh-ssh-workbench/prefs', {})
   assert.equal(empty.status, 400)
+})
+
+test('terminal and directory first use return the exact endpoint and require an explicit trust', async () => {
+  const { deps, state } = makeDeps()
+  const fingerprint = 'ab'.repeat(32)
+  const { id, name, host, port } = state.servers[0]
+  const firstUseTarget = { id, name, host, port }
+  const refuse = async () => { throw new SshError('HOST_KEY_UNKNOWN', 'host denied', { fingerprint }) }
+  deps.terminals.open = refuse
+  deps.runtime.sftpList = refuse
+  const handler = createRoutes(deps)
+  for (const route of ['/terminal/open', '/sftp/list']) {
+    const { json } = await call(handler, 'POST', '/dsh-ssh-workbench' + route, { kind: 'remote', ref: name, path: '/' })
+    assert.equal(json.code, 'HOST_KEY_UNKNOWN')
+    assert.equal(json.fingerprint, fingerprint)
+    assert.deepEqual(json.hostKeyTarget, firstUseTarget)
+  }
+  assert.deepEqual(state.trusted, [])
+  const trust = () => call(handler, 'POST', '/dsh-ssh-workbench/server/trust', { ref: id, fingerprint, firstUseTarget })
+  state.servers[0].port += 1
+  assert.equal((await trust()).json.code, 'HOST_KEY_STALE')
+  assert.deepEqual(state.trusted, [])
+  state.servers[0].port = port
+  assert.equal((await trust()).status, 200)
+  deps.knownHosts.has = () => true
+  assert.equal((await trust()).status, 409)
+  assert.deepEqual(state.trusted, [{ address: `${host}:${port}`, fingerprint }])
 })
 
 test('routes expose terminal sessions and the local workbench filesystem', async () => {
