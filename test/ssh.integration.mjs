@@ -24,6 +24,10 @@ const FACTS_OUT = [
 
 let lastFingerprint
 const server = new ssh2.Server({ hostKeys: [privateKey] }, (client) => {
+  // The strict first connection below deliberately rejects the host key.
+  client.once('error', (error) => {
+    if (error.message !== 'KEY_EXCHANGE_FAILED') throw error
+  })
   client.on('authentication', (ctx) => {
     if (ctx.method === 'password' && ctx.username === 'test' && ctx.password === 'test') ctx.accept()
     else ctx.reject(['password'])
@@ -120,6 +124,24 @@ const target = {
 }
 
 const results = {}
+
+// Use a real ssh2 handshake: the first-use dialog needs the structured
+// refusal and the complete fingerprint, not ssh2’s generic error string.
+const strict = createSshRuntime({
+  getSecret: (key) => secrets.get(key),
+  knownHosts,
+  config: { connectTimeoutMs: 3000, hostKeyMode: 'strict' },
+})
+try {
+  await assert.rejects(strict.shell(target), (error) => {
+    assert.equal(error.code, 'HOST_KEY_UNKNOWN')
+    assert.match(error.fingerprint, /^[0-9a-f]{64}$/)
+    assert.equal(error.fingerprint, lastFingerprint)
+    return true
+  })
+} finally {
+  await strict.close()
+}
 
 const assertLossless = (label, value) => {
   const roundTrip = JSON.parse(JSON.stringify(value))

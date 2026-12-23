@@ -576,11 +576,23 @@ test('Windows local paths keep their separator in breadcrumbs and preview names'
   assert.match(bundleSource, /hostnameOf\(server\)/)
 })
 
+test('server cards open one shared trust dialog outside the row without truncating keys', () => {
+  assert.ok(!bundleSource.includes('trustPanel('))
+  assert.ok(bundleSource.includes('const trustModal = trusting ? h(HostKeyDialog,'))
+  assert.equal(bundleSource.split('\n').filter((line) => line.trim() === 'trustModal,').length, 2)
+  const dialog = bundleSource.slice(bundleSource.indexOf('function HostKeyDialog('), bundleSource.indexOf('function testTrustPrompt('))
+  assert.ok(dialog.includes("print(t('panel.trustPrevious'), previous)"))
+  assert.ok(dialog.includes("'panel.trustFingerprint'), request.fingerprint, changed)"))
+  assert.ok(!dialog.includes('fingerprint.slice(') && !dialog.includes('previous.slice('))
+})
+
 test('failed connection tests surface through the DSH shell Toast', () => {
   // DSH owns transient notices: use its Toast primitive instead of painting a
   // plugin-local banner, so placement, timing and theming match the shell.
   assert.match(bundleSource, /const \[toast, setToast\] = useState\(null\)/)
-  assert.match(bundleSource, /const showToast = useCallback\(\(text\) =>/)
+  assert.ok(bundleSource.includes('const showToast = useCallback((text, success = false) =>'))
+  assert.ok(bundleSource.includes("showToast(t('panel.trustSaved'), true)"))
+  assert.ok(bundleSource.includes('toast.success ? iconTrust(true) : WarningIcon'))
   assert.match(bundleSource, /const Toast = primitives && primitives\.Toast/)
   assert.match(bundleSource, /onDone: \(\) => dismissToast\(toast\.seq\)/)
   assert.match(bundleSource, /showToast\(t\('panel\.testFailed', \{ msg: result\.message \|\| result\.errorCode \|\| 'failed' \}\)\)/)
