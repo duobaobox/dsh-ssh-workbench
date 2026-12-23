@@ -817,6 +817,21 @@ test('grid tiles lazily load real image thumbnails', () => {
   assert.doesNotMatch(listRow[0], /data-sdh-thumb-path|tile-thumb/)
 })
 
+test('large downloads stream through a save handle instead of buffering in memory', () => {
+  assert.match(bundleSource, /const downloadFileStreamed = async \(entry, handle, destinationName\) =>/)
+  assert.match(bundleSource, /window\.showSaveFilePicker\(\{ suggestedName: entry\.name \}\)/)
+  assert.match(bundleSource, /handle\.createWritable\(\)/)
+  assert.match(bundleSource, /writable\.write\(\{ type: 'write', position: offset, data: chunk \}\)/)
+  assert.match(bundleSource, /await writable\.close\(\)/)
+  assert.match(bundleSource, /await writable\.abort\(\)/)
+  assert.match(bundleSource, /filesPost\('\/sftp\/read-chunk', \{ session, offset, length \}, \{ signal: controller\.signal \}\)/)
+  assert.match(bundleSource, /Number\.isFinite\(entry\.size\) && entry\.size <= FILES_DOWNLOAD_LIMIT/)
+  assert.doesNotMatch(bundleSource, /files\.downloadTooLarge/)
+  assert.match(bundleSource, /files\.downloadStreamUnsupported/)
+  // The buffered path remains only for files inside the memory budget.
+  assert.match(bundleSource, /saveBytesAsFile\(data, entry\.name, 'application\/octet-stream'\)/)
+})
+
 test('upload finalize renames once with an overwrite flag, never remove-then-rename', () => {
   // The old flow removed the destination before moving the part into place:
   // if the rename then failed, the original was already gone.

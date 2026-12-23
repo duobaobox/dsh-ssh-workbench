@@ -4,6 +4,24 @@
 
 > 产品对外名称：**SSH Workbench / 远程工作台**（v1.6.4 起统一）。包名 `dsh-ssh-workbench`、数据目录 `~/.dsh/ssh-workbench`。历史条目中的旧标识已统一为当前名称，便于检索。
 
+## [1.7.21] - 2026-12-23
+
+解除远程工作台 256 MiB 的浏览器下载限制：大文件改为流式写盘。
+
+### 原因
+
+- 旧实现为了一个下载按钮，先按文件大小分配 `Uint8Array`，把 2 MiB SFTP 分块全部收集在渲染进程内存里，最后再包成一个 Blob 触发浏览器下载。256 MiB 的保护阈值是为了避免多 GiB 文件把渲染进程内存和 Blob 拷贝撑爆。
+
+### 改进
+
+- **大文件流式保存**：超过 256 MiB（或大小未知）的文件用 `showSaveFilePicker` 选择保存位置，`createWritable()` 后将 2 MiB 分块直接 `write({position, data})` 写入磁盘；不再分配整文件 `Uint8Array`/Blob、不再有 256 MiB 上限。取消/失败会 `abort()` 临时文件，完成后 `close()`。
+- 256 MiB 以内的文件保持原来的一键下载路径；本地文件和远程 SFTP 共用该逻辑。浏览器不支持 File System Access 时显示明确提示（Chrome / Edge / DSH 桌面版支持；可用终端下载兜底）。
+- 大文件下载仍复用原来的 `open-read` / `read-chunk` / `close-read` 会话、进度和传输记录，并在取消时中止读取请求。
+
+### 内部
+
+- 增加 `downloadFileStreamed` 客户端路径、移除旧的 `files.downloadTooLarge` 文案并更新中英 key；新增客户端回归测试（流式写入、保存 handle、超限分支），全量 312 项通过。
+
 ## [1.7.20] - 2026-12-22
 
 密码输入框默认隐藏，按需通过眼睛按钮显示。
