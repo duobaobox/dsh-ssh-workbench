@@ -89,6 +89,8 @@ const server = new ssh2.Server({ hostKeys: [privateKey] }, (client) => {
           const entry = decode(handle)
           if (!entry || entry.kind !== 'file') return sftp.status(reqid, STATUS.FAILURE)
           if (offset >= entry.buffer.length) return sftp.status(reqid, STATUS.EOF)
+          // Some servers cap each READ below the negotiated packet size, even before EOF.
+          if (entry.path === '/tmp/short.bin') length = Math.min(length, 16 * 1024)
           sftp.data(reqid, entry.buffer.subarray(offset, Math.min(offset + length, entry.buffer.length)))
         })
         sftp.on('WRITE', (reqid, handle, offset, data) => {
@@ -267,6 +269,25 @@ assert.equal(Buffer.from(first.base64, 'base64').toString('utf8'), 'hello')
 assert.equal(Buffer.from(second.base64, 'base64').toString('utf8'), 'world')
 await runtime.sftpCloseTransfer(readSession.session)
 await runtime.sftpRemove(target, '/tmp/chunk.bin')
+
+// Match the workbench's 2 MiB request and a concurrent, non-aligned tail.
+const chunkSize = 2 * 1024 * 1024
+const payload = Buffer.alloc(chunkSize + 65543)
+for (let i = 0; i < payload.length; ++i) payload[i] = i % 251
+files.set('/tmp/short.bin', payload)
+const download = await runtime.sftpOpenRead(target, '/tmp/short.bin')
+const chunks = await Promise.all([
+  runtime.sftpReadChunk(download.session, 0, chunkSize),
+  runtime.sftpReadChunk(download.session, chunkSize, download.size - chunkSize),
+])
+assert.deepEqual(chunks.map((chunk) => chunk.bytesRead), [chunkSize, payload.length - chunkSize])
+const downloaded = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk.base64, 'base64')))
+assert.ok(downloaded.equals(payload), 'short reads must preserve every byte across chunk boundaries')
+const pastEnd = await runtime.sftpReadChunk(download.session, download.size - 3, 10)
+assert.equal(pastEnd.bytesRead, 3)
+assert.deepEqual(Buffer.from(pastEnd.base64, 'base64'), payload.subarray(-3))
+await runtime.sftpCloseTransfer(download.session)
+files.delete('/tmp/short.bin')
 
 await runtime.sftpRemove(target, '/tmp/b.txt')
 const afterRemove = await runtime.sftpList(target, '/tmp')

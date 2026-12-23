@@ -157,6 +157,15 @@ test('chunked upload fails fast when a chunk stalls', async () => {
   await runtime.close()
 })
 
+test('a stalled download times out and closes its read session', async () => {
+  const { runtime } = makeRuntime({ transferChunkTimeoutMs: 100 })
+  FakeClient.hangSftpReads = true
+  const { session } = await runtime.sftpOpenRead(server, '/tmp/stall.bin')
+  await assert.rejects(runtime.sftpReadChunk(session, 0, 16), { code: 'SFTP_TIMEOUT' })
+  await assert.rejects(runtime.sftpReadChunk(session, 0, 16), { code: 'TRANSFER_SESSION' })
+  await runtime.close()
+})
+
 test('transfer sessions can be closed for one server', async () => {
   const { runtime } = makeRuntime()
   const opened = await runtime.sftpOpenWrite(server, '/tmp/a.bin', true)
