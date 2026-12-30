@@ -13,7 +13,7 @@ function tempFile() {
 
 test('activity store appends newest-first and lists a bounded page', () => {
   const file = tempFile()
-  const store = createActivityStore({ file })
+  const store = createActivityStore({ file, includeDetails: () => false })
   store.append({ kind: 'exec', server: 'web-1', summary: 'uptime', outcome: 'success' })
   store.append({ kind: 'exec', servers: ['web-1', 'web-2'], summary: 'df -h', outcome: '2/2 ok' })
 
@@ -36,7 +36,7 @@ test('activity store appends newest-first and lists a bounded page', () => {
 
 test('activity store persists session and duration used by the target dock', () => {
   const file = tempFile()
-  const store = createActivityStore({ file })
+  const store = createActivityStore({ file, includeDetails: () => true })
   const first = store.append({ kind: 'exec', server: 'web-1', outcome: 'success', sessionId: 's1', durationMs: 12.6 })
   assert.equal(first.sessionId, 's1')
   assert.equal(first.durationMs, 13)
@@ -57,6 +57,20 @@ test('activity store persists session and duration used by the target dock', () 
   assert.equal('sessionId' in persisted[0], false)
 })
 
+test('minimal log omits sensitive fields at rest and filters old rows without destroying them', () => {
+  const file = tempFile()
+  const sample = { kind: 'exec', server: 'db', command: 'echo SECRET_MARK', summary: 'SECRET_MARK', outcome: 'failed (SECRET_MARK)' }
+  const store = createActivityStore({ file, includeDetails: () => false })
+  assert.equal(store.append(sample).outcome, 'failed')
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /SECRET_MARK/)
+  const full = createActivityStore({ file, includeDetails: () => true })
+  full.append(sample)
+  assert.doesNotMatch(JSON.stringify(store.list()), /SECRET_MARK/)
+  assert.equal(full.list()[0].command, sample.command)
+  assert.equal(store.clear(), true)
+  assert.deepEqual(full.list(), [])
+})
+
 test('activity store caps entries and tolerates a corrupt file', () => {
   const file = tempFile()
   const store = createActivityStore({ file, maxEntries: 3 })
@@ -75,6 +89,29 @@ test('activity store caps entries and tolerates a corrupt file', () => {
   assert.equal(MAX_ACTIVITY_ENTRIES, 200)
   assert.equal(store.clear(), true)
   assert.deepEqual(store.list(), [])
+})
+
+test('details are recorded by default; metadata-only is an explicit opt-out on new and existing rows', () => {
+  const file = tempFile()
+  const prefs = { logMetadataOnly: false }
+  const store = createActivityStore({ file, includeDetails: () => !prefs.logMetadataOnly })
+  const taskId = 'task-1'
+  store.append({ kind: 'exec', server: 'web-1', taskId, batchId: 'b1', serverId: 's1', status: 'failed', outcome: 'exit 9', command: 'echo SECRET', summary: 'SECRET', cwd: '/srv', error: 'SECRET' })
+  let row = store.list(1)[0]
+  assert.equal(row.taskId, taskId)
+  assert.equal(row.status, 'failed')
+  assert.equal(row.outcome, 'exit 9')
+  assert.equal(row.command, 'echo SECRET')
+  assert.equal(row.cwd, '/srv')
+  assert.equal('error' in row, false)
+  prefs.logMetadataOnly = true
+  store.append({ kind: 'exec', server: 'web-1', command: 'echo OPT_OUT', summary: 'OPT_OUT', cwd: '/private', outcome: 'success' })
+  const hidden = store.list(2)
+  assert.equal(hidden.some(item => item.command || item.error || item.summary || item.cwd), false)
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /OPT_OUT/)
+  assert.match(fs.readFileSync(file, 'utf8'), /SECRET/) // older detail is hidden, not deleted
+  prefs.logMetadataOnly = false
+  assert.equal(store.list(2).some(item => item.command), true)
 })
 
 test('activity outcome distinguishes command exit codes from transport failures', () => {

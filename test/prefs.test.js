@@ -19,9 +19,14 @@ test('preferences default to an enabled sidebar and persist atomically', () => {
   assert.equal(DEFAULT_PREFS.sidebar, true)
   assert.equal(DEFAULT_PREFS.remoteFileWrite, null)
   assert.equal(DEFAULT_PREFS.systemFileHierarchy, null)
+  assert.equal(DEFAULT_PREFS.logMetadataOnly, false)
 
   const saved = savePrefs({ sidebar: false })
-  assert.deepEqual(saved, { sidebar: false, remoteFileWrite: null, systemFileHierarchy: null })
+  assert.deepEqual(saved, { ...DEFAULT_PREFS, sidebar: false })
+  assert.equal(saved.logMetadataOnly, false)
+  assert.equal(savePrefs({ logMetadataOnly: true }).logMetadataOnly, true)
+  assert.equal(loadPrefs().logMetadataOnly, true)
+  assert.equal(savePrefs({ logMetadataOnly: 'true' }).logMetadataOnly, false)
   assert.equal(loadPrefs().sidebar, false)
 
   const stat = fs.statSync(prefsPath())
@@ -44,10 +49,10 @@ test('unknown fields and non-boolean values are ignored', () => {
   isolatedDir()
   fs.mkdirSync(path.dirname(prefsPath()), { recursive: true })
   fs.writeFileSync(prefsPath(), JSON.stringify({ sidebar: 'yes', extra: 1 }))
-  assert.deepEqual(loadPrefs(), { sidebar: true, remoteFileWrite: null, systemFileHierarchy: null })
+  assert.deepEqual(loadPrefs(), DEFAULT_PREFS)
 
   const saved = savePrefs({ sidebar: false, extra: 'ignored' })
-  assert.deepEqual(saved, { sidebar: false, remoteFileWrite: null, systemFileHierarchy: null })
+  assert.deepEqual(saved, { ...DEFAULT_PREFS, sidebar: false })
 })
 
 test('the write override is tri-state and falls back to the config', () => {

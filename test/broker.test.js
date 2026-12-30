@@ -28,6 +28,19 @@ function makeBroker(overrides = {}) {
 
 const server = { id: 'srv-1', name: 'web-1', host: '10.0.0.5', port: 22, username: 'root', platform: 'posix', authRef: { type: 'password' } }
 
+test('connection tests use the stored password without returning it', async () => {
+  const { broker, secrets } = makeBroker()
+  const marker = 'credential-test-only-value'
+  secrets.set('server:srv-1:password', marker)
+  try {
+    const result = await broker.test(server)
+    assert.equal(FakeClient.instances[0].connectConfig.password, marker)
+    assert.equal(JSON.stringify(result).includes(marker), false)
+  } finally {
+    await broker.closeAll()
+  }
+})
+
 test('a per-call connectTimeoutMs clamps the connection ready timeout', async () => {
   const { broker } = makeBroker({ connectTimeoutMs: 15000 })
   await broker.exec(server, 'uname -s', { connectTimeoutMs: 4000 })

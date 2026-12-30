@@ -57,7 +57,7 @@ function makeHarness({ runtime, servers = SERVERS } = {}) {
 test('remote_bash is an explicit-target tool with command/workdir/timeout parameters', () => {
   const h = makeHarness()
   assert.equal(h.tool.name, 'remote_bash')
-  assert.deepEqual(Object.keys(h.tool.parameters), ['server', 'command', 'workdir', 'timeoutMs', 'run_in_background'])
+  assert.deepEqual(Object.keys(h.tool.parameters), ['server', 'command', 'workdir', 'timeoutMs', 'retryOf', 'run_in_background'])
   assert.equal(h.tool.parameters.server.required, true)
   assert.equal(h.tool.parameters.command.required, true)
   const rendered = h.tool.output.render({}, { text: 'hello' })
@@ -88,6 +88,7 @@ test('a POSIX server runs over SSH and returns server/cwd/exit/stdout', async ()
   assert.equal(h.activities[0].server, 'web-1')
   assert.equal(h.activities[0].sessionId, 's1')
   assert.equal(h.activities[0].command, 'df -h')
+  assert.equal(h.activities[0].cwd, '~')
   assert.equal(typeof h.activities[0].durationMs, 'number')
 })
 

@@ -19,6 +19,12 @@ test('parseBackgroundStart reports a launcher that failed before starting', () =
   assert.deepEqual(parseBackgroundStart(''), { pid: undefined, log: undefined, errLog: undefined })
 })
 
+test('parseBackgroundStart exposes an optional status path only when advertised', () => {
+  const started = parseBackgroundStart('__SDH_BG_PID__77\n__SDH_BG_LOG__/tmp/out.log\n__SDH_BG_STATUS__/tmp/out.log.status\n')
+  assert.equal(started.pid, 77)
+  assert.equal(started.statusPath, '/tmp/out.log.status')
+})
+
 test('buildPosixBackgroundCommand detaches through sh -c + nohup and prints markers', () => {
   const command = buildPosixBackgroundCommand("cd -- '/srv/app' && npm run dev")
   assert.match(command, /^sh -c '/)
@@ -28,6 +34,8 @@ test('buildPosixBackgroundCommand detaches through sh -c + nohup and prints mark
   assert.match(command, /nohup "\$\{SHELL:-\/bin\/sh\}" -lc/)
   assert.match(command, /__SDH_BG_PID__\$!/)
   assert.match(command, /__SDH_BG_LOG__\$LOG/)
+  assert.match(command, /__SDH_BG_STATUS__\$STATUS/)
+  assert.match(command, /printf "exit %s\\n" "\$__sdh_code"/)
   // The cd-prefixed command is inside the outer sh -c payload.
   assert.match(command, /cd -- /)
   assert.match(command, /\/srv\/app/)

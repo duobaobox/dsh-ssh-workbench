@@ -153,7 +153,7 @@ test('file rows reuse the official context menu instead of a private popup', () 
 
 test('client apply registers settings, right-panel body and sidebar tab type', () => {
   const { ctx, registered } = makeClientContext()
-  const exports = loadBundle().factory(makeRequire())
+  const exports = loadBundle({ localStorage: { 'dsh-ssh-workbench.guide.lastView': 'files' } }).factory(makeRequire())
   exports.apply(ctx)
   const slots = registered.map((entry) => entry.slot)
   assert.ok(slots.includes('settings.section'), 'missing settings.section')
@@ -173,18 +173,27 @@ test('client apply registers settings, right-panel body and sidebar tab type', (
   const serversTab = tabs.find((entry) => entry.definition.kind === 'sdh-servers')
   assert.equal(serversTab.definition.id, 'dsh-ssh-workbench/servers')
   const filesTab = tabs.find((entry) => entry.definition.kind === 'sdh-files')
-  // The two SSH pages share one guide card (servers + remote files menu).
+  // Keep existing file tabs restorable, but offer only the resource list.
   assert.equal(serversTab.definition.guide.length, 1)
   assert.equal(serversTab.definition.guide[0].id, 'ssh')
   assert.equal(typeof serversTab.definition.guide[0].icon, 'function')
   assert.equal(filesTab.definition.guide.length, 0)
   const guideEntries = registered.filter((entry) => entry.slot === 'sidebar.right.tab.guide.entry')
   assert.deepEqual(guideEntries.map((entry) => entry.options.key), ['dsh-ssh-workbench/servers'])
-  const guideElement = guideEntries[0].component({ t: (key) => key, title: 'SSH', description: 'Servers and remote files' })
+  const opened = []
+  const useTabInfo = () => ({ tab: { actions: { openTab: (...args) => opened.push(args) } } })
+  const guideElement = guideEntries[0].component({ useTabInfo, t: (key) => key, title: 'SSH', description: 'Servers and remote files' })
   const guideTree = guideElement.type(guideElement.props)
   const guideJson = JSON.stringify(guideTree)
   assert.match(guideJson, /SSH/)
   assert.match(guideJson, /Servers and remote files/)
+  assert.doesNotMatch(guideJson, /guide-chevron|aria-haspopup|sdh-files/)
+  guideTree.children[0].props.onClick()
+  assert.equal(JSON.stringify(opened), JSON.stringify([['sdh-servers', { replaceTab: true }]]))
+  const header = bundleSource.split('function ResourceFiles(')[1].split('if (!home)')[0]
+  assert.match(header, /boxSizing: 'border-box'.*height: 38.*borderBottom:/)
+  assert.match(header, /onClick: onBack/)
+  assert.doesNotMatch(header, /onTest|onEdit|panel\.test|settings\.edit/)
   // The host suppresses guide descriptions for long lists; the card must too.
   const bareElement = guideEntries[0].component({ t: (key) => key, title: 'SSH' })
   const bareTree = bareElement.type(bareElement.props)
@@ -285,6 +294,12 @@ test('the hierarchical system files page takes over the native files kind', () =
   assert.match(bundleSource, /lockRoot: true/)
   assert.match(bundleSource, /openNative: true/)
   assert.match(bundleSource, /dsh-resource:\/\/file\/session\/\$\{encodeURIComponent\(props\.sessionId\)\}/)
+  // DSH 0.4 workspace files authorization requires the absolute path; never
+  // strip the workspace root into a relative resource address.
+  assert.ok(bundleSource.includes("const absolute = full.replace(/\\\\/g, '/')"))
+  assert.match(bundleSource, /const encoded = absolute\.split\('\/'\)\.map\(\(part\) => encodeURIComponent\(part\)\.replace\(\/%3A\/gi, ':'\)\)\.join\('\/'\)/)
+  assert.match(bundleSource, /dsh-resource:\/\/file\/session\/\$\{encodeURIComponent\(props\.sessionId\)\}\/\$\{encoded\}/)
+  assert.doesNotMatch(bundleSource, /const relative = full\.slice\(root\.length\)/)
   assert.match(bundleSource, /withinRoot\(target\)/)
   assert.match(bundleSource, /files\.outsideRoot/)
   // The guide entry must reuse DSH's own slot and artwork so the tab keeps its
@@ -372,11 +387,19 @@ test('resource categories, plaintext password view and the settings tab are wire
   assert.match(bundleSource, /for \(const token of Array\.isArray\(categoryTabOrder\) \? categoryTabOrder : \[\]\) addTabToken\(token\)/)
   assert.match(bundleSource, /group: form\.group\.trim\(\)/)
   assert.match(bundleSource, /data-sdh-settings-tab/)
-  // The edit form reads one stored password on demand, but the input starts
-  // hidden every time and only the explicit eye click reveals it.
-  assert.match(bundleSource, /post\('\/server\/credential\/reveal', \{ ref: server\.id \|\| server\.name \}\)/)
+  // A saved secret is not an editable draft: only explicit reveal may fetch it.
+  const openEdit = bundleSource.slice(bundleSource.indexOf('const openEdit = (server)'), bundleSource.indexOf('const revealSavedPassword = async'))
+  assert.match(openEdit, /setEditing/)
+  assert.doesNotMatch(openEdit, /credential\/reveal/)
+  assert.equal(bundleSource.split("post('/server/credential/reveal'").length - 1, 1)
+  assert.match(bundleSource, /onClick: revealSavedPassword/)
+  assert.match(bundleSource, /setRevealedPassword\(body\.password\)/)
+  assert.doesNotMatch(bundleSource, /password: body\.password/)
+  assert.match(bundleSource, /if \(passwordRequestSeq\.current !== requestSeq\) return/)
+  assert.match(bundleSource, /const closeForm = \(\) => \{\s+resetPassword\(\)/)
+  assert.match(bundleSource, /const openEdit = \(server\) => \{\s+resetPassword\(\)/)
   assert.match(bundleSource, /const \[showPassword, setShowPassword\] = useState\(false\)/)
-  assert.ok((bundleSource.match(/setShowPassword\(false\)/g) || []).length >= 3)
+  assert.match(bundleSource, /setShowPassword\(false\)/)
   assert.doesNotMatch(bundleSource, /setShowPassword\(true\)/)
   assert.match(bundleSource, /type: showPassword \? 'text' : 'password'/)
   assert.match(bundleSource, /onClick: \(\) => setShowPassword\(\(value\) => !value\)/)
@@ -415,7 +438,7 @@ test('resource categories, plaintext password view and the settings tab are wire
 })
 
 test('activity log adds local date grouping, type filters, search and clear confirmation', () => {
-  assert.match(bundleSource, /'overview\.activityFilterExec': '执行'/)
+  assert.match(bundleSource, /'overview\.activityFilterTasks': '执行任务'/)
   assert.match(bundleSource, /'overview\.activitySearchPlaceholder': '搜索资源、操作或结果'/)
   assert.match(bundleSource, /const activityGroupCounts = \{ all: activityRows\.length/)
   assert.match(bundleSource, /const activityFilteredRows = activityRows\.filter/)
@@ -430,15 +453,24 @@ test('activity log adds local date grouping, type filters, search and clear conf
   assert.match(bundleSource, /activityOutcomeTone\(rawOutcome\)/)
   assert.match(bundleSource, /activityDurationText\(entry\.durationMs\)/)
   assert.match(bundleSource, /onClick: \(\) => setActivityClearOpen\(true\)/)
-  assert.match(bundleSource, /'overview\.activityExportCsv': '导出 CSV'/)
+  assert.match(bundleSource, /'overview\.activityExportSummary': '导出摘要'/)
+  assert.match(bundleSource, /'overview\.activityExportDetails': '导出明细'/)
   assert.match(bundleSource, /data-sdh-activity-export/)
   assert.match(bundleSource, /data-sdh-activity-toggle/)
   assert.match(bundleSource, /data-sdh-activity-detail/)
   assert.match(bundleSource, /data-sdh-activity-summary/)
-  assert.match(bundleSource, /const activityCsv = \(rows\) =>/)
+  assert.match(bundleSource, /const activityCsv = \(rows, includeDetails = false\) =>/)
   assert.match(bundleSource, /text\/csv;charset=utf-8/)
   assert.match(bundleSource, /return '\\uFEFF' \+ lines\.join\('\\r\\n'\) \+ '\\r\\n'/)
   assert.match(bundleSource, /const activityCsvCell = \(value\) =>/)
+  assert.match(bundleSource, /const activitySummaryText = \(entry\) =>/)
+  assert.match(bundleSource, /const detail = \[target, rowSummary\]\.filter\(Boolean\)\.join/)
+  assert.match(bundleSource, /const activityHasDetails = activityFilteredRows\.some/)
+  assert.match(bundleSource, /'data-sdh-activity-export': 'summary'/)
+  assert.match(bundleSource, /'data-sdh-activity-export': 'details'/)
+  assert.match(bundleSource, /'data-sdh-activity-copy': ''/)
+  assert.match(bundleSource, /'overview\.activityDetailUnavailable'/)
+  assert.match(bundleSource, /activityDetailItem\(t\('overview\.activityDetailCwd'\), cwd\)/)
   assert.match(bundleSource, /activityFullText\(entry\)/)
   assert.match(bundleSource, /entry\.command/)
   assert.match(bundleSource, /anchor\.download = /)
@@ -656,7 +688,7 @@ test('the hierarchy page scopes local file requests to the session workspace', (
   // Windows workspaces can sit outside the local-pane root, so every local
   // file request from the hierarchy page carries the session id.
   assert.match(bundleSource, /const localSession = localMode && typeof props\.sessionId === 'string' && props\.sessionId \? props\.sessionId : undefined/)
-  assert.match(bundleSource, /const filesPost = \(path, payload\) => post\(path, localSession \? \{ \.\.\.payload, session: localSession \} : payload\)/)
+  assert.match(bundleSource, /const filesPost = \(path, payload, options\) => post\(path, localSession && !Object\.hasOwn\(payload \?\? \{\}, 'session'\) \? \{ session: localSession, \.\.\.payload \} : payload, options\)/)
   assert.match(bundleSource, /filesPost\('\/sftp\/list'/)
   assert.match(bundleSource, /filesPost\('\/sftp\/open-read'/)
   // The full workspace path is shown, with the Windows separator between
@@ -832,17 +864,14 @@ test('large downloads stream through a save handle instead of buffering in memor
   assert.match(bundleSource, /saveBytesAsFile\(data, entry\.name, 'application\/octet-stream'\)/)
 })
 
-test('upload finalize renames once with an overwrite flag, never remove-then-rename', () => {
-  // The old flow removed the destination before moving the part into place:
-  // if the rename then failed, the original was already gone.
-  const start = bundleSource.indexOf('await filesPost(\'/sftp/close-write\', { session })')
-  const end = bundleSource.indexOf('reserved.add(target.name)', start)
-  assert.ok(start >= 0 && end > start)
-  const finalize = bundleSource.slice(start, end)
-  assert.match(finalize, /filesPost\('\/sftp\/rename', \{ ref: server, path: partPath, targetPath, overwrite: target\.overwrite === true \}\)/)
-  assert.doesNotMatch(finalize, /filesPost\('\/sftp\/remove'/)
-  // Resumed uploads always land on their original target.
-  assert.match(bundleSource, /filesPost\('\/sftp\/rename', \{ ref: server, path: record\.partPath, targetPath: record\.targetPath, overwrite: true \}\)/)
+test('copy, upload and resume only publish verified stages and never remove the destination on error', () => {
+  const flow = bundleSource.slice(bundleSource.indexOf('const uploadFiles = async'), bundleSource.indexOf('const submitRename = async'))
+  assert.ok(flow.includes("stageRequest('create', { targetPath, size, copy: true })"))
+  assert.ok(flow.includes("stageRequest('commit', { stage, copy: true })"))
+  assert.equal(flow.match(/await commitStage\(stage, controller\)/g)?.length, 2)
+  assert.ok(flow.includes('await verifyPrefix(stage, file, startOffset, controller.signal)'))
+  assert.ok(flow.includes("stageRequest('resume', { stage, offset: startOffset })"))
+  assert.doesNotMatch(flow, /filesPost\('\/sftp\/(rename|remove|open-write)'/)
 })
 
 test('rename collisions ask before overwriting, and api errors carry codes', () => {
@@ -912,4 +941,101 @@ test('the terminal button opens a workbench bottom row in the conversation colum
   assert.match(page, /props\.openRequest/)
   assert.match(page, /openTab\('remote', \{ name: serverName \}\)/)
   assert.match(page, /handledOpenSeqRef/)
+})
+
+test('v2 workbench surfaces: task handoff, direct file entry, explicit credential reveal and log privacy', () => {
+  assert.match(bundleSource, /\['servers', 'activity', 'settings'\]/)
+  assert.match(bundleSource, /function TaskHistoryPanel\(\{ t, close, embedded \}\)/)
+  assert.match(bundleSource, /await api\('\/tasks'\)/)
+  assert.match(bundleSource, /await post\('\/tasks\/check', \{\}\)/)
+  assert.match(bundleSource, /workspaceNavigation\.openSession\(row\.sessionId\)/)
+  assert.match(bundleSource, /data-sdh-task-status/)
+  assert.match(bundleSource, /status === 'failed' && row\.available/)
+  assert.match(bundleSource, /retryOf: retry\.taskId/)
+  assert.match(bundleSource, /h\(TaskHistoryPanel, \{ t, close: props\.close, embedded: true \}\)/)
+  assert.match(bundleSource, /'data-sdh-task-view': embedded \? 'embedded' : 'standalone'/)
+  assert.doesNotMatch(bundleSource, /\['servers', 'tasks', 'activity', 'settings'\]/)
+  // Direct file entry from the resource card; no terminal tab has to exist.
+  assert.match(bundleSource, /data-sdh-browse-files/)
+  assert.match(bundleSource, /function ResourceFiles\(/)
+  assert.match(bundleSource, /controlledServer: resource\.id/)
+  assert.match(bundleSource, /t\('panel\.retry'\)/)
+  // Editing never fetches a saved password until the user explicitly asks.
+  const editStart = bundleSource.indexOf('const openEdit = (server) =>')
+  const editEnd = bundleSource.indexOf('const revealSavedPassword = async', editStart)
+  assert.ok(editStart >= 0 && editEnd > editStart)
+  const editFlow = bundleSource.slice(editStart, editEnd)
+  assert.doesNotMatch(editFlow, /credential\/reveal/)
+  assert.match(bundleSource, /revealedPassword === null \? 'settings\.passwordView' : 'settings\.passwordHide'/)
+  assert.match(bundleSource, /passwordRequestSeq\.current !== requestSeq/)
+  // Details are recorded locally by default; metadata-only is an explicit privacy opt-out.
+  assert.match(bundleSource, /'workbench\.logTitle': '不记录执行明细'/)
+  assert.match(bundleSource, /onToggle: \(\) => commit\(\{ logMetadataOnly: !logMetadataOnly \}\)/)
+  assert.match(bundleSource, /setLogMetadataOnly\(prefsBody\?\.prefs\?\.logMetadataOnly === true\)/)
+  assert.match(bundleSource, /const changeDetails = \(existing, size, resource = server\) =>/)
+})
+
+test('editing an existing resource expands below its own card, while adding stays at the top', () => {
+  assert.match(bundleSource, /'data-sdh-form-mode': editing \? 'edit-inline' : 'add'/)
+  assert.match(bundleSource, /const editingRow = formOpen && editing/)
+  assert.match(bundleSource, /const rowNodesWithInline = filteredServers\.map/)
+  assert.match(bundleSource, /data-sdh-inline-edit-row/)
+  assert.match(bundleSource, /const formTreeAtTop = editing && formOpen && !editingInlineVisible \? formTree : \(editing \? null : formTree\)/)
+  assert.match(bundleSource, /editing && formOpen \? null : h\(UiButton, \{ variant: 'primary', onClick: toggleForm \}/)
+  assert.match(bundleSource, /return h\('div', \{ key: `inline-edit:\$\{server\.id\}`, 'data-sdh-inline-edit-row': server\.id, style: \{ display: 'flex', flexDirection: 'column' \} \}, formTree\)/)
+  // Both the settings inventory and the sidebar inventory use the inline list.
+  assert.equal((bundleSource.match(/rowNodesWithInline\)/g) ?? []).length, 2)
+})
+
+test('resource form uses balanced rows, inline credentials and closes through explicit actions', () => {
+  assert.match(bundleSource, /const formRowStyle = \(columns\) => isSettings/)
+  assert.ok(bundleSource.includes("formRowStyle('minmax(0, 1fr) minmax(0, 1fr)')"))
+  assert.ok(bundleSource.includes("formRowStyle('minmax(88px, 0.32fr) minmax(0, 1fr) minmax(0, 1fr)')"))
+  assert.ok(bundleSource.includes("formRowStyle('minmax(150px, 0.42fr) minmax(0, 1.58fr)')"))
+  assert.ok(bundleSource.includes("formRowStyle('minmax(0, 1fr) minmax(140px, 0.42fr)')"))
+  assert.match(bundleSource, /const credentialControl = form\.authType === 'password'/)
+  assert.match(bundleSource, /fieldLabel\(form\.authType === 'password' \? 'panel\.password' : 'panel\.keyPath'\), credentialControl/)
+  assert.match(bundleSource, /autoFocus: extra\.autoFocus === true/)
+  assert.match(bundleSource, /autoFocus: true/)
+  assert.match(bundleSource, /event\.key !== 'Escape' \|\| saving/)
+  assert.match(bundleSource, /setQuery\(''\)/)
+  assert.match(bundleSource, /h\(UiButton, \{ variant: 'outline', disabled: saving, onClick: closeForm \}/)
+  assert.match(bundleSource, /justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop/)
+  assert.match(bundleSource, /disabled: busy !== '' \|\| formOpen \|\| index <= 0/)
+  assert.match(bundleSource, /disabled: busy !== '' \|\| formOpen, onClick: \(\) => openEdit\(server\)/)
+})
+
+test('the shared workbench can collapse and restore its file pane from the toolbar', () => {
+  assert.match(bundleSource, /WORKBENCH_FILES_COLLAPSED_KEY = 'dsh-ssh-workbench\.workbench\.filesCollapsed'/)
+  assert.match(bundleSource, /const \[filesCollapsed, setFilesCollapsed\] = useState/)
+  assert.match(bundleSource, /localStorage\.setItem\(WORKBENCH_FILES_COLLAPSED_KEY, next \? '1' : '0'\)/)
+  assert.match(bundleSource, /'workbench\.hideFiles': '收起文件面板'/)
+  assert.match(bundleSource, /'workbench\.showFiles': '展开文件面板'/)
+  assert.match(bundleSource, /'data-sdh-workbench-files-toggle': filesCollapsed \? 'collapsed' : 'expanded'/)
+  assert.match(bundleSource, /'aria-expanded': filesCollapsed \? 'false' : 'true'/)
+  assert.match(bundleSource, /width: filesCollapsed \? '100%' : `\$\{ratio \* 100\}%`/)
+  assert.match(bundleSource, /filesCollapsed \? null : h\('div', \{\s+role: 'separator'/)
+  // Keep the file browser mounted while hidden so its directory/preview state
+  // survives a collapse/expand cycle.
+  assert.match(bundleSource, /display: filesCollapsed \? 'none' : 'flex'/)
+  assert.match(bundleSource, /'data-sdh-workbench-files-pane': filesCollapsed \? 'collapsed' : 'expanded'/)
+  // Main page and conversation dock both mount the same WorkbenchPage.
+  assert.equal((bundleSource.match(/h\(WorkbenchPage, \{/g) ?? []).length, 2)
+  // Use DSH's own sidebar glyph mirrored for the right-hand file pane.
+  assert.match(bundleSource, /primitives\.IconPanelLeftOutlineRegular/)
+  assert.match(bundleSource, /transform: 'scaleX\(-1\)' \} \}, h\(DshPanelLeftIcon, \{ size: 16 \}\)\)/)
+})
+
+test('docked workbench pauses terminal fitting and expensive hit-testing while dragging', () => {
+  assert.match(bundleSource, /const \[resizing, setResizing\] = useState\(false\)/)
+  assert.match(bundleSource, /setResizing\(true\)/)
+  assert.match(bundleSource, /setResizing\(false\)/)
+  assert.match(bundleSource, /'data-sdh-workbench-resizing': resizing \? 'true' : undefined/)
+  assert.match(bundleSource, /contain: 'layout paint'/) // isolate the dock layout during height changes
+  assert.match(bundleSource, /pointerEvents: resizing \? 'none' : undefined/)
+  assert.match(bundleSource, /suspendResize: resizing/)
+  assert.match(bundleSource, /suspendResize: props\.suspendResize === true/)
+  assert.match(bundleSource, /suspendResizeRef\.current\) return/)
+  assert.match(bundleSource, /if \(!suspendResizeRef\.current\) resizeRef\.current\?\.\(\)/)
+  assert.match(bundleSource, /window\.addEventListener\('blur', up\)/) // never leave fitting suspended
 })

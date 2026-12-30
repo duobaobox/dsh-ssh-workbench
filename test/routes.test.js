@@ -357,6 +357,13 @@ test('routes create, update, test, trust and delete servers', async () => {
   assert.equal(dbRow.authType, 'password')
   assert.equal(dbRow.dialect, 'posix', 'state rows expose the effective dialect')
   assert.equal('password' in dbRow, false, 'the inventory must not embed plaintext passwords')
+  assert.equal(dbRow.credentialConfigured, true)
+  const updateGroup = await call(handler, 'POST', '/dsh-ssh-workbench/server/update', { ref: dbRow.id, patch: { group: 'new' } })
+  const testAgain = await call(handler, 'POST', '/dsh-ssh-workbench/server/test', { ref: dbRow.id, refresh: true })
+  for (const response of [updateGroup, testAgain]) {
+    assert.equal(response.status, 200)
+    assert.equal(JSON.stringify(response.json).includes('secret'), false)
+  }
   // The edit form reads one stored password explicitly; the default state
   // and the whole-inventory endpoints never carry it.
   const revealed = await call(handler, 'POST', '/dsh-ssh-workbench/server/credential/reveal', { ref: 'db-1' })

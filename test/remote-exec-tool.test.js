@@ -24,7 +24,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function makeHarness({ exec } = {}) {
+function makeHarness({ exec, config = CONFIG, servers = SERVERS } = {}) {
   const calls = []
   let active = 0
   let maxActive = 0
@@ -56,8 +56,8 @@ function makeHarness({ exec } = {}) {
   }
   const tool = createRemoteExecTool({
     runtime,
-    config: CONFIG,
-    loadInventory: () => SERVERS,
+    config,
+    loadInventory: () => servers,
     recordActivity: (entry) => activities.push(entry),
   })
   return { tool, runtime, calls, activities, getMaxActive: () => maxActive }
@@ -238,7 +238,65 @@ test('a large task output is truncated at the plugin cap and says so', async () 
   // The tool is constructed with maxBatchOutputBytes 16384.
   const result = await h.tool.execute({ tasks: [{ server: 'web-1', command: 'cat big.log' }] })
   assert.match(result.text, /\[stdout truncated by the plugin output cap\]/)
-  assert.equal(result.text.length <= 16384 + 120, true)
+  assert.ok(Buffer.byteLength(result.text) <= 16384)
+})
+
+test('batch budget preserves every outcome, including a final failure after noisy peers', async () => {
+  const servers = Array.from({ length: 8 }, (_, i) => ({ ...SERVERS[0], id: `s${i}`, name: `demo-${i + 1}` }))
+  const h = makeHarness({
+    servers,
+    config: { ...CONFIG, maxBatchOutputBytes: 262144, maxOutputBytes: 102400, maxStderrBytes: 16384 },
+    exec: async (server) => ({
+      outcome: server === servers[7] ? 'failed' : 'success',
+      exitCode: server === servers[7] ? 42 : 0,
+      stdout: 'a'.repeat(32768),
+      stderr: server === servers[7] ? 'last failure' : 'b'.repeat(16384),
+    }),
+  })
+  const { text } = await h.tool.execute({ tasks: servers.map(({ name }) => ({ server: name, command: 'echo demo' })) })
+  assert.equal(h.calls.length, 8)
+  const failed = h.activities.find((entry) => entry.taskIndex === 7)
+  assert.equal(failed.serverId, 's7')
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.exitCode, 42)
+  assert.deepEqual(text.match(/^\[\d+\] demo-\d+/gm), servers.map(({ name }, i) => `[${i + 1}] ${name}`))
+  assert.match(text, /\[8\] demo-8 failed exit code: 42/)
+  assert.match(text, /last failure/)
+  assert.match(text, /output truncated/)
+  assert.ok(Buffer.byteLength(text) <= 262144)
+})
+
+test('UTF-8 batch summary survives long commands, timeout, background launch and multibyte errors', async () => {
+  const servers = ['主机一', '主机二', '主机三'].map((name, i) => ({ ...SERVERS[0], name, id: `s${i}` }))
+  const h = makeHarness({
+    servers, config: { ...CONFIG, maxBatchOutputBytes: 512 },
+    exec: async ({ id }) => {
+      if (id === 's0') return { outcome: 'timeout', exitCode: null }
+      if (id === 's1') return { outcome: 'success', exitCode: 0, stdout: '__SDH_BG_PID__4242\n' }
+      throw new Error('断开🔌'.repeat(200))
+    },
+  })
+  const { text } = await h.tool.execute({
+    tasks: servers.map(({ name }, i) => ({ server: name, command: `echo ${'中文'.repeat(500)}`, run_in_background: i === 1 })),
+  })
+  assert.match(text, /主机一 timeout/)
+  assert.match(text, /主机二 started pid: 4242/)
+  assert.match(text, /主机三 failed/)
+  assert.match(text, /断开/)
+  assert.match(text, /output truncated/)
+  assert.ok(Buffer.byteLength(text) <= 512)
+  assert.equal(Buffer.from(text).toString(), text)
+  assert.ok(!text.includes('�'))
+})
+
+test('an impossible summary budget rejects before any probes or commands', async () => {
+  const h = makeHarness({ config: { ...CONFIG, maxBatchOutputBytes: 16 } })
+  let probes = 0
+  h.runtime.probeDialect = async () => { probes++; return 'posix' }
+  h.runtime.timeoutGuard = async () => { probes++; return 'kill' }
+  await assert.rejects(() => h.tool.execute({ tasks: [{ server: 'web-1', command: 'echo hello' }] }), /maxBatchOutputBytes/)
+  assert.equal(probes, 0)
+  assert.equal(h.calls.length, 0)
 })
 
 test('remote_exec starts a background task and reports the pid and log', async () => {
@@ -264,6 +322,8 @@ test('remote_exec starts a background task and reports the pid and log', async (
   assert.match(result.text, /read output: tail -f/)
   assert.match(result.text, /timeoutMs does not apply/)
   assert.equal(h.activities[0].outcome, 'success')
+  assert.equal(h.activities[0].status, 'started')
+  assert.equal(h.activities[0].pid, 4242)
 })
 
 test('remote_exec reports a background task that never started', async () => {

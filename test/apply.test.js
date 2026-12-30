@@ -149,7 +149,7 @@ test('apply registers explicit-target remote tools on both Hosts', () => {
   const h = makeHarness()
   assert.deepEqual(h.tools.map((tool) => tool.name).sort(), ['remote_bash', 'remote_edit', 'remote_exec', 'remote_glob', 'remote_grep', 'remote_pwsh', 'remote_read', 'remote_write'])
   const remoteBash = h.tools.find((tool) => tool.name === 'remote_bash')
-  assert.deepEqual(Object.keys(remoteBash.parameters), ['server', 'command', 'workdir', 'timeoutMs', 'run_in_background'])
+  assert.deepEqual(Object.keys(remoteBash.parameters), ['server', 'command', 'workdir', 'timeoutMs', 'retryOf', 'run_in_background'])
   const remoteExec = h.tools.find((tool) => tool.name === 'remote_exec')
   assert.deepEqual(Object.keys(remoteExec.parameters), ['tasks', 'concurrency', 'probe', 'connectTimeoutMs'])
   assert.equal(remoteExec.isConcurrencySafe({}), true)
