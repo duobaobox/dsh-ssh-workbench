@@ -1,11 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import vm from 'node:vm'
+import { createTransferStore, takeUploadSelection } from '../src/client/transfer/store.js'
 
 const source = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
-const helpers = source.slice(source.indexOf('function createTransferStore('), source.indexOf('function filesNewTransferRecord('))
-const { createTransferStore, takeUploadSelection } = vm.runInNewContext(helpers + '\n;({ createTransferStore, takeUploadSelection })', { window: {}, FILES_TRANSFER_STORAGE_KEY: 'test', FILES_TRANSFER_LIMIT: 100 })
 
 test('upload picker intents are per panel, single-use and bound to the initial destination', () => {
   const target = { server: 'alpha', resourceId: 'a', dir: '/srv', session: 's' }

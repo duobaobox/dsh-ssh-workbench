@@ -4,10 +4,13 @@
 
 ## 分层
 
+客户端源码位于 `src/client/`，由 `scripts/build.mjs` 使用 Rollup WASM 将 ESM 模块、样式和终端依赖打入 DSH 单文件工厂。开发依赖独立锁定在 `scripts/`，不进入运行包。`state/sharedQuery.js` 为资源视图合并轮询和写后刷新，`transfer/store.js` 管理传输记录。
+
 ```
 lib/
 ├── index.js                 插件入口：Config、apply、工具注册（remote_exec + remote_bash + remote_pwsh + remote 文件工具）
-├── routes.js                UI 数据面：资源管理 / 连接测试 / SFTP 文件面板 / 侧边栏偏好
+├── routes.js                Web / Desktop 共享入口和生命周期
+├── routes/                  资源、分类、偏好、文件、任务与终端处理器
 ├── client.js                Client 半片：左侧导航远程工作台（WorkbenchPage 唯一实现）、对话列 bottomRow 终端面板（复用同一 WorkbenchPage，挂可选 onClose）、设置页、@ 引用 chip、右侧栏文件面板
 └── core/
     ├── mentions.js          每会话 @ 提示：mention 解析、去重、历史恢复（不绑定执行目标）
@@ -43,7 +46,7 @@ lib/
     └── paths.js             数据目录与私有文件写入
 
 vendor/
-├── xterm.js                 终端渲染构建输入（xterm.js UMD，MIT；实际已内联进 lib/client.js，无运行时路由）
+├── xterm.js                 终端依赖参考副本；实际构建输入在 src/client/vendor/
 ├── ssh2/                    纯 JS SSH 传输实现（MIT，随包携带；经 lib/core/ssh2-loader.js 加载）
 └── node_modules/            ssh2 的纯 JS 运行时依赖（asn1 / bcrypt-pbkdf / safer-buffer / tweetnacl）
 ```
@@ -103,10 +106,10 @@ DSH 的内置 shell 工具按宿主平台二选一：POSIX 宿主有 `bash`、�
 
 | 位置 | 助手 | 作用 |
 |---|---|---|
-| `lib/client.js` | `isAbsoluteFilePath` | 三种绝对形态统一识别（新建/重命名对话框、远程 home 探针） |
-| `lib/client.js` | `normalizeFilePath` | 折叠分隔符、去尾分隔符、盘符与 UNC 折小写（UNC 的 `\\` 前缀会被单独还原，避免退化成 POSIX 绝对路径） |
-| `lib/client.js` | `relativeToRoot` / `isWithinFilePath` | 段感知的包含判断（`/a/bc` 不属于 `/a/b`），替代字符串前缀比较 |
-| `lib/client.js` | `filePathDepth` / `dirNameOf` | 搜索结果的缩进层级与目录标签，按 `/` 和 `\` 双分隔符切分 |
+| `src/client/files/paths.js` | `isAbsoluteFilePath` | 三种绝对形态统一识别（新建/重命名对话框、远程 home 探针） |
+| `src/client/files/paths.js` | `normalizeFilePath` | 折叠分隔符、去尾分隔符、盘符与 UNC 折小写（UNC 的 `\\` 前缀会被单独还原，避免退化成 POSIX 绝对路径） |
+| `src/client/files/paths.js` | `relativeToRoot` / `isWithinFilePath` | 段感知的包含判断（`/a/bc` 不属于 `/a/b`），替代字符串前缀比较 |
+| `src/client/files/paths.js` | `filePathDepth` / `dirNameOf` | 搜索结果的缩进层级与目录标签，按 `/` 和 `\` 双分隔符切分 |
 | `lib/core/ssh.js` | `sftpPathSeparator` / `joinSftpPath` | 按远端 root 自身使用的分隔符拼接列表条目，盘符根 `C:` 单独补 `\` |
 
 远程 home（`/sftp/home`）可能返回 `C:/Users/x`；面板据此把导航根设为该路径，而不是回退 `/`。

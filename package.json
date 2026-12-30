@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-workbench",
-  "version": "2.0.12",
+  "version": "2.1.0",
   "description": "远程工作台：SSH 终端、本地与远程文件、@服务器 对话执行；显式目标的远程 shell 与 read/glob/grep，Windows 宿主和目标都能用。DeepSeek Harness SSH workbench plugin.",
   "type": "module",
   "engines": {
@@ -78,8 +78,11 @@
     }
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check",
+    "test:browser": "node test/browser/run.mjs",
     "test": "node --import ./test/register.mjs --test test/*.test.js",
-    "pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --ignore-scripts --pack-destination dist",
+    "pack": "npm run build && node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --ignore-scripts --pack-destination dist && node scripts/check-package.mjs",
     "test:ssh": "node --import ./test/ssh.register.mjs test/ssh.integration.mjs",
     "test:ssh:sftp": "node --import ./test/ssh.register.mjs test/sftp.integration.mjs",
     "bench": "node --import ./test/ssh.register.mjs test/bench/latency.mjs",

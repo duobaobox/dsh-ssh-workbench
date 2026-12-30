@@ -160,8 +160,8 @@ test('client apply registers settings, right-panel body and sidebar tab type', (
   assert.ok(!slots.includes('plugins.bundle.config'), 'plugin-manager switches moved into the settings page')
   const settingsEntry = registered.find((entry) => entry.slot === 'settings.section')
   const settingsElement = settingsEntry.component({ t: (key) => key })
-  const settingsPage = settingsElement.type(settingsElement.props)
-  const settingsTree = settingsPage.type({ t: (key) => key, mode: 'settings' })
+  assert.equal(settingsElement.props.mode, 'settings')
+  const settingsTree = settingsElement.type({ ...settingsElement.props, t: (key) => key })
   const settingsJson = JSON.stringify(settingsTree)
   assert.match(settingsJson, /settings\.title/)
   // Settings keeps edit/delete but not the composer Reference action.
@@ -250,7 +250,7 @@ test('client apply registers settings, right-panel body and sidebar tab type', (
   // The split gutter is one centered hairline, not a bordered 5px band (which
   // read as two stray vertical lines next to a light terminal).
   assert.match(bundleSource, /dsh-ssh-workbench-wb-split\{position:relative;flex:none;width:5px;cursor:col-resize\}/)
-  assert.match(bundleSource, /dsh-ssh-workbench-wb-split::after\{content:"";position:absolute;top:0;bottom:0;left:2px;width:\.5px;background:var\(--dsw-alias-border-l3\)\}/)
+  assert.match(fs.readFileSync(new URL('../src/client/ui/panel.css', import.meta.url), 'utf8'), /dsh-ssh-workbench-wb-split::after\{content:"";position:absolute;top:0;bottom:0;left:2px;width:\.5px;background:var\(--dsw-alias-border-l3\)\}/)
   assert.doesNotMatch(bundleSource, /borderLeft: '0\.5px solid var\(--dsw-alias-border-l3\)', borderRight/)
   // Composer bridge registration powers the "Reference" action.
   assert.ok(slots.includes('conversation.input.activity'), 'missing composer bridge')
@@ -566,7 +566,7 @@ test('workbench client fixes: preview, focus, active-tab polling, cleanup', () =
   assert.match(bundleSource, /alive = false; clearTimeout\(timer\); clearTimeout\(retryTimer\)/)
   // A probe that never settles still counts as a failure, so the watchdog does
   // not leave the pane parked on '/' without a retry scheduled.
-  assert.match(bundleSource, /const watchdog = setTimeout\(\(\) => \{\s*\n\s*if \(!outcome\) outcome = 'failed'\s*\n\s*finish\(\)/)
+  assert.match(bundleSource, /const watchdog = setTimeout\(\(\) => \{\s*\n\s*if \(!outcome\) outcome = 'failed';?\s*\n\s*finish\(\)/)
   assert.match(bundleSource, /\}, \[activeId, tabs, homeTick\]\)/)
 })
 
@@ -724,7 +724,7 @@ test('destructive file dialogs use the DSH Button primitive', () => {
 
 test('the file row mentions its path into the conversation composer', () => {
   const start = bundleSource.indexOf('const renderRowMenu = (entry) => {')
-  const end = bundleSource.indexOf('// ── render helpers', start)
+  const end = bundleSource.indexOf('= createFileEntries(', start)
   assert.ok(start >= 0 && end > start)
   const rowMenu = bundleSource.slice(start, end)
   // The mention button sits inside the shared row-actions span, before the
@@ -842,7 +842,7 @@ test('grid tiles lazily load real image thumbnails', () => {
   assert.match(bundleSource, /const observeThumb = \(node\) => \{/)
   // Loaded thumbnails render as cover-fit images inside a taller icon well.
   assert.match(bundleSource, /h\('img', \{ className: 'dsh-ssh-workbench-files-tile-thumb', src: thumb\.url, alt: '', draggable: false \}\)/)
-  assert.match(bundleSource, /'\.dsh-ssh-workbench-files-tile-icon>img\.dsh-ssh-workbench-files-tile-thumb\{width:100%;height:56px;object-fit:cover;border-radius:var\(--dsw-radius-sm\);background:var\(--dsw-alias-bg-module-platform\)\}'/)
+  assert.match(bundleSource, /\.dsh-ssh-workbench-files-tile-icon>img\.dsh-ssh-workbench-files-tile-thumb\{width:100%;height:56px;object-fit:cover;border-radius:var\(--dsw-radius-sm\);background:var\(--dsw-alias-bg-module-platform\)\}/)
   // The list view never mounts placeholders, so it never schedules reads.
   const listRow = bundleSource.match(/const renderListRow = \(entry\) => \{[\s\S]*?(?=const renderGridTile)/)
   assert.ok(listRow, 'renderListRow snippet found')

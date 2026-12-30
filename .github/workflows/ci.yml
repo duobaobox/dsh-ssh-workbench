@@ -8,11 +8,17 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 26]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
+      - run: npm ci --prefix scripts --ignore-scripts
+      - run: npm run build:check
+      - run: npm run test:browser
       - name: Unit tests
         run: npm test
       - name: SSH and SFTP integration tests
@@ -22,6 +28,7 @@ jobs:
       - name: Publish dry-run (catches files/exports/peer drift before release)
         run: npm publish --dry-run
       - name: Upload plugin tarball
+        if: matrix.node == 26
         uses: actions/upload-artifact@v4
         with:
           name: plugin-tarball

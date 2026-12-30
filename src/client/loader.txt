@@ -1,0 +1,22 @@
+// dsh-ssh-workbench — client half.
+//
+// Registers the product surfaces on the DSH web client:
+//   • Settings → SSH Workbench: managed-resource inventory, credentials,
+//     connection test and host-key trust.
+//   • Right Sidebar → SSH Workbench: the same inventory as a live panel.
+//   • A better-sidebar tab when that replacement sidebar owns the right column.
+//
+// Client entries are classic scripts registered through the platform module
+// loader; the factory receives a synchronous `require` over the frozen
+// platform module table (React 18, primitives, slots, locale).
+window.__ModuleLoader__.load({
+  id: 'dsh-ssh-workbench',
+  factory: function (require) {
+    var module = { exports: {} }
+    var exports = module.exports
+    Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
+
+// CLIENT_MODULES
+    return module.exports
+  },
+})

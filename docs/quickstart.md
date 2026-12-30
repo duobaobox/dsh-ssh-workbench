@@ -6,11 +6,13 @@
 
 ```bash
 cd dsh-ssh-workbench
+npm ci --prefix scripts --ignore-scripts
+npm run build
 npm test
 npm run pack
 ```
 
-然后安装 `dist/dsh-ssh-workbench-2.0.12.tgz`。安装后重启/重载插件。
+然后安装 `dist/dsh-ssh-workbench-2.1.0.tgz`。安装后重启/重载插件。
 
 **设置 → 远程工作台 → 设置** 里可以打开「系统文件浏览使用层级模式」：右侧栏「工作区文件」会换成插件的层级浏览器，范围仅限当前会话目录；默认关闭。层级模式点击文件时使用工作区绝对路径生成 DSH 资源地址，兼容 DSH 0.4 的预览校验。同一页签里还有「在侧边栏显示远程工作台」「允许 AI 文件写入工具」「不记录执行明细」等开关；右侧栏「远程工作台」面板的齿轮按钮会直接跳到这个设置页。
 

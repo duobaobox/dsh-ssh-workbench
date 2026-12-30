@@ -20,19 +20,12 @@ const WORKBENCH_EN = 'SSH Workbench'
 const TAGLINE_ZH = 'SSH 终端、本地与远程文件、@服务器 对话执行，Windows 宿主和目标都能用。'
 const TAGLINE_EN = 'SSH terminals, local and remote files, and @server command execution — on Windows hosts and Windows targets.'
 
-function dictBlock(start, end) {
-  const from = clientSource.indexOf(start)
-  const to = from < 0 ? -1 : clientSource.indexOf(end, from)
-  assert.ok(from >= 0 && to > from, `missing dictionary boundary: ${start}`)
-  return clientSource.slice(from, to)
-}
-
 function entries(block) {
   return [...block.matchAll(/^\s+'([^']+)': '(.*)',$/gm)].map((match) => [match[1], match[2]])
 }
 
-const zhEntries = entries(dictBlock('const zh = {', 'const en = {'))
-const enEntries = entries(dictBlock('const en = {', '// The official Electron shell'))
+const zhEntries = entries(read('src/client/locale/zh.js'))
+const enEntries = entries(read('src/client/locale/en.js'))
 const toMap = (list) => Object.fromEntries(list)
 
 test('locale metadata carries the product name and tagline', () => {

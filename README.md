@@ -41,7 +41,7 @@ DeepSeek Harness 的**远程工作台**：SSH 终端、本地与远程文件、@
 | 系统文件层级模式 | **设置 → 远程工作台 → 设置** 里的「系统文件浏览使用层级模式」默认关闭。开启后右侧栏「工作区文件」改为带面包屑/上级导航的层级浏览器，只浏览当前会话目录；保留 DSH 原生的刷新、搜索与打开方式（「用 <默认应用> 打开」子菜单列出全部已安装应用，另有「在访达中显示」一行，与原生文件树一致）；两者都走 Host 官方的 `open-in-app` 路由（DSH 0.3 起）；目录跳转用面包屑/返回/上级与可点击路径完成，不再单独提供「选择目录」；关闭恢复 DSH 原生页面 |
 | 危险命令黑名单 | `rm -rf /`、`mkfs`、`dd of=/dev/*`、`fdisk/parted/wipefs`、改根目录权限、fork bomb 等同步拦截；多行脚本、`&`、引号/转义、路径变体、`$()`/`eval` 都会先还原再判断；其他命令交给 DSH 审批 |
 
-### v2.0.12 工作台可靠性与统一任务入口
+### v2.1.0 工作台可靠性与统一任务入口
 
 - **文件传输保护**：上传、续传、同目录复制先写独占临时文件，校验大小后才发布；取消或失败不会删除目标文件，未完成副本不会显示为成功。复制和续传的最终提交要求原子发布能力（本地用 link/rename；远端无 `posix-rename@openssh.com` / `hardlink@openssh.com` 时拒绝发布并保留临时文件，可另存或重新上传）。目标在传输期间发生变化会重新询问，不静默覆盖。普通首次上传仍使用原有上传流程和确认覆盖。
 - **任务中心**：**设置 → 远程工作台 → 操作与任务 → 执行任务** 展示最近 200 条操作中的远程执行子任务，按批次和状态筛选；支持查看任务 ID、资源、退出码、重试来源、复制摘要、回到会话以及为失败任务准备人工确认的重试草稿。默认记录命令明细，重试时可直接回填；若开启了「不记录执行明细」或使用旧记录，可能需要重新填写。不会自动重试，也不会自动选择成功或未知任务。清空记录请在「全部」中进行。
@@ -60,9 +60,11 @@ dsh plugin --profile desktop add dsh-ssh-workbench
 从源码构建：
 
 ```bash
+npm ci --prefix scripts --ignore-scripts
+npm run build
 npm test
 npm run pack
-# 然后在 DSH 的插件管理里安装 dist/dsh-ssh-workbench-2.0.12.tgz
+# 然后在 DSH 的插件管理里安装 dist/dsh-ssh-workbench-2.1.0.tgz
 ```
 
 发布包是**自包含**的：SSH 传输依赖（纯 JS 的 ssh2 及其依赖）已放在 `vendor/` 里随包携带，安装时不会运行 `node-gyp`、不需要 Xcode Command Line Tools，也不会额外下载依赖；包体积因此略大（约 1.1 MB），换来任何机器开箱即装。组件与许可证见 `vendor/NOTICE.md`。
@@ -126,7 +128,7 @@ npm run pack
 - **侧边栏开关**：开关存放在 `~/.dsh/ssh-workbench/prefs.json`，在 **设置 → 远程工作台 → 设置** 里切换后当前窗口立即生效；关闭时左侧导航不再出现远程工作台入口，右侧栏的「远程工作台」入口保持不变。四个开关（侧边栏显示、允许 AI 文件写入工具、不记录执行明细、系统文件浏览使用层级模式）集中在这里，不再出现在插件管理页。
 - **终端生命周期**：终端会话跟随工作台页面/页签，关闭页签或离开工作台会结束会话；页面刷新/关闭时通过 `sendBeacon` 尽力补发关闭，但进程崩溃或 Host 异常退出后仍依赖 30 分钟空闲回收（尚未做跨页面保活或重连恢复）。本地终端依赖 Host 的 PTY 服务，不可用时给出提示。
 - **本地文件边界**：工作台的本地文件面板与本地终端默认以**本地用户主目录**为根（`$HOME`，与常规 SSH 客户端的「本地」面板一致，面包屑显示真实路径），越界路径与指向外部的符号链接都会被拒绝；需要固定其他目录时用 `localRoot` 配置（绝对路径或 `~/...`），需要操作主目录以外的本地路径时用本地终端。远程文件仍走 SFTP，远程文件面板默认打开登录 home。
-- **终端渲染资源**：xterm 随客户端 bundle 内置（`vendor/xterm.js` 只是构建输入，不再有运行时脚本路由），不依赖额外脚本路由或 CSP 放行；首次打开工作台时加载。
+- **终端渲染资源**：xterm 随客户端 bundle 内置（`src/client/vendor/xterm.js` 只是构建输入，不再有运行时脚本路由），不依赖额外脚本路由或 CSP 放行；首次打开工作台时加载。
 - **终端操作边界**：本地/远程终端是用户主动输入，不经过 agent 的审批与黑名单；SSH 权限边界不变。
 - **黑名单是 best-effort**：`bash -c`、base64、脚本文件、解释器 heredoc 正文不会被解析；heredoc 正文会按可执行文本检查（fail-closed，写脚本时可能误拦）。`remote_exec` 会对每个 task 按自己目标方言逐条过 guard，但仍是 best-effort。真正的边界是 SSH 最小权限 + host-key + DSH 审批。
 
@@ -177,7 +179,10 @@ npm run pack
 ## 开发
 
 ```bash
+npm ci --prefix scripts --ignore-scripts
+npm run build
 npm test              # 单元测试（无需网络或真实 SSH）
+npm run test:browser  # Chrome 隔离交互测试，不访问 DSH 或服务器
 npm run test:ssh      # SSH 传输集成（进程内 ssh2.Server）
 npm run test:ssh:sftp # SFTP 集成（进程内 ssh2.Server）
 npm run test:ui       # 界面冒烟（需要本机运行中的 DSH Desktop）
