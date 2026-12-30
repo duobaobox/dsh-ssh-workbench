@@ -20,6 +20,7 @@ async function post(handler, route, body) {
   return { status: res.statusCode, json: JSON.parse(res.body) }
 }
 async function fixture(t) {
+  const events = []
   const a = await fs.mkdtemp(path.join(os.tmpdir(), 'stage-route-a-'))
   const b = await fs.mkdtemp(path.join(os.tmpdir(), 'stage-route-b-'))
   const prefs = { sidebar: true, remoteFileWrite: false, logMetadataOnly: false }
@@ -31,12 +32,12 @@ async function fixture(t) {
     publicConfig: () => ({ hostKeyMode: 'strict' }),
     targets: { get: () => ({}) },
     knownHosts: { save: () => {}, trust: () => {} },
-    activity: { append: () => {}, list: () => [], clear: () => true },
+    activity: { append: entry => events.push(entry), list: () => [], clear: () => true },
     categories: { load: () => ({ categories: [], tabs: [] }), save: x => x },
     terminals: {}, secrets: {}
   })
   t.after(async () => { await handler.dispose?.(); await fs.rm(a, { recursive: true, force: true }); await fs.rm(b, { recursive: true, force: true }) })
-  return { a, b, post: (route, body) => post(handler, route, body) }
+  return { a, b, events, post: (route, body) => post(handler, route, body) }
 }
 
 test('stage routes upload, checkpoint, commit and verify with quota-free local files', async t => {
@@ -49,12 +50,28 @@ test('stage routes upload, checkpoint, commit and verify with quota-free local f
   assert.equal(chunk.status, 200)
   assert.equal(chunk.json.result.bytes, 5)
   assert.equal((await h.post('/sftp/close-write', { session })).status, 200)
+  assert.equal(h.events.filter(e => e.kind === 'file-write').length, 0)
   const checkpoint = await h.post('/sftp/stage', { ref: '__local__', session: 'alice', action: 'checkpoint', stage })
   assert.equal(checkpoint.json.result.part.size, 5)
   const committed = await h.post('/sftp/stage', { ref: '__local__', session: 'alice', action: 'commit', stage: checkpoint.json.result })
   assert.equal(committed.status, 200)
   assert.equal(committed.json.result.committed, true)
+  assert.deepEqual(h.events.filter(e => e.kind === 'file-write').map(e => e.summary), [targetPath])
   assert.equal(await fs.readFile(targetPath, 'utf8'), 'hello')
+})
+
+test('closing and discarding a resumed part never logs a completed write', async t => {
+  const h = await fixture(t)
+  const targetPath = path.join(h.a, 'resume.txt')
+  const stage = async body => (await h.post('/sftp/stage', { ref: '__local__', session: 'alice', ...body })).json.result
+  const created = await stage({ action: 'create', targetPath, size: 2 })
+  await h.post('/sftp/write-chunk', { session: created.session, offset: 0, contentBase64: 'YQ==' })
+  assert.equal((await h.post('/sftp/close-write', { session: created.session })).status, 200)
+  const checkpoint = await stage({ action: 'checkpoint', stage: created.stage })
+  const resumed = await stage({ action: 'resume', stage: checkpoint, offset: 1 })
+  assert.equal((await h.post('/sftp/close-write', { session: resumed.session })).status, 200)
+  assert.equal((await stage({ action: 'discard', stage: resumed.stage })).removed, true)
+  assert.equal(h.events.some(e => e.kind === 'file-write'), false)
 })
 
 test('workspace B cannot resume or commit workspace A stage', async t => {

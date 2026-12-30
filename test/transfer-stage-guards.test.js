@@ -131,3 +131,15 @@ test('discard only removes the owned part file', async t => {
   await assert.rejects(fs.stat(stage.partPath), /ENOENT/)
   assert.equal(await fs.readFile(keep, 'utf8'), 'keep')
 })
+
+test('saved cleanup refuses missing snapshots, changed bytes and different resources', async t => {
+  const h = await setup(t)
+  const opened = await stageTransfer(h.api, h.server, { action: 'create', targetPath: h.path('out'), size: 10 })
+  const stage = await finish(h.api, h.server, opened, 'one')
+  const discard = (server, stage) => stageTransfer(h.api, server, { action: 'discard', saved: true, stage })
+  await assert.rejects(discard(h.server, opened.stage), /changed/)
+  await assert.rejects(discard({ ...h.server, id: 'other' }, stage), /another resource/)
+  await fs.appendFile(stage.partPath, 'two')
+  await assert.rejects(discard(h.server, stage), /changed/)
+  assert.equal(await fs.readFile(stage.partPath, 'utf8'), 'onetwo')
+})

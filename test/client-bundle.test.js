@@ -947,7 +947,7 @@ test('v2 workbench surfaces: task handoff, direct file entry, explicit credentia
   assert.match(bundleSource, /\['servers', 'activity', 'settings'\]/)
   assert.match(bundleSource, /function TaskHistoryPanel\(\{ t, close, embedded \}\)/)
   assert.match(bundleSource, /await api\('\/tasks'\)/)
-  assert.match(bundleSource, /await post\('\/tasks\/check', \{\}\)/)
+  assert.ok(bundleSource.includes("post('/tasks/check', taskId ? { taskId } : {})"))
   assert.match(bundleSource, /workspaceNavigation\.openSession\(row\.sessionId\)/)
   assert.match(bundleSource, /data-sdh-task-status/)
   assert.match(bundleSource, /status === 'failed' && row\.available/)

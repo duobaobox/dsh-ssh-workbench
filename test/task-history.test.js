@@ -8,11 +8,11 @@ import { createTaskHistory } from '../lib/core/task-history.js'
 import { createRemoteShellTool } from '../lib/core/remote-shell-tool.js'
 import { createRemoteExecTool } from '../lib/core/remote-exec-tool.js'
 
-function setup(t) {
+function setup(t, includeDetails) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-tasks-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const file = path.join(dir, 'history.json')
-  const activity = createActivityStore({ file })
+  const activity = createActivityStore({ file, includeDetails })
   const taskHistory = createTaskHistory(activity)
   const servers = Array.from({ length: 8 }, (_, i) => ({ id: 'id-' + i, name: 'web-' + i, host: 'host-' + i, username: 'ops', port: 22, facts: { dialect: 'posix' } }))
   const calls = []
@@ -24,7 +24,7 @@ function setup(t) {
     return { stdout: '', stderr: '', outcome: failed ? 'failed' : 'success', exitCode: failed ? 42 : 0 }
   } }
   const deps = { runtime, config: {}, loadInventory: () => servers, taskHistory, recordActivity: taskHistory.finish }
-  return { activity, taskHistory, servers, calls, batch: createRemoteExecTool(deps), shell: createRemoteShellTool(deps), file }
+  return { runtime, activity, taskHistory, servers, calls, batch: createRemoteExecTool(deps), shell: createRemoteShellTool(deps), file }
 }
 const context = { agent: { session: { id: 'session-1' } } }
 
@@ -69,4 +69,68 @@ test('restart cannot turn an in-flight call or a detached launch into success', 
   assert.equal(launch.pid, 1234)
   assert.equal(h.activity.clear(), true)
   assert.deepEqual(h.taskHistory.snapshot(h.servers), [])
+})
+test('the pool starts only dispatched tasks and cancels queued work without SSH', async t => {
+  const h = setup(t)
+  const controller = new AbortController()
+  const events = []
+  h.runtime.exec = async server => {
+    events.push(server.id)
+    const rows = h.taskHistory.snapshot(h.servers).sort((a, b) => a.taskIndex - b.taskIndex)
+    const index = events.length - 1
+    assert.equal(rows[index].status, 'running')
+    assert.ok(rows[index].startedAt >= rows[index].queuedAt)
+    assert.equal(rows[index + 1].status, 'queued')
+    assert.equal(rows[index + 1].startedAt, undefined)
+    assert.equal(rows[index + 1].cwd, '~/repo')
+    if (index === 1) controller.abort()
+    return { outcome: 'success', exitCode: 0 }
+  }
+  const tasks = h.servers.slice(0, 3).map(({ id }) => ({
+    server: id, command: 'echo test', workdir: 'repo', timeoutMs: 5000,
+  }))
+  const { text } = await h.batch.execute({ probe: false, concurrency: 1, tasks }, { signal: controller.signal })
+  assert.deepEqual(events, ['id-0', 'id-1'])
+  assert.match(text, /web-2 cancelled/)
+  const rows = h.taskHistory.snapshot(h.servers).sort((a, b) => a.taskIndex - b.taskIndex)
+  assert.deepEqual(rows.map(row => row.status), ['success', 'success', 'cancelled'])
+  assert.equal(rows[2].startedAt, undefined)
+  assert.ok(rows.every(row => row.timeoutMs === 5000 && row.dialect === 'posix' && !row.background))
+})
+
+test('a lost channel with a partial PID is unknown for both launch paths', async t => {
+  const h = setup(t)
+  h.runtime.exec = async () => ({ outcome: 'failed', exitCode: null, stdout: '__SDH_BG_PID__123', stderr: 'lost' })
+  const args = { server: 'id-0', command: 'job', workdir: '/srv', run_in_background: true, timeoutMs: 90000 }
+  const { text } = await h.batch.execute({ tasks: [args] }, context)
+  assert.match(text, /web-0 unknown/)
+  await assert.rejects(h.shell.execute(args, context), /lost/)
+  const rows = h.taskHistory.snapshot(h.servers)
+  assert.deepEqual(rows.map(r => r.timeoutMs), [30000, 90000])
+  assert.ok(rows.every(r => r.background && r.cwd === '/srv' && r.status === 'unknown' && r.pid === undefined))
+})
+
+test('metadata-only history never stores retry command, cwd or launcher paths', async t => {
+  const h = setup(t, () => false)
+  h.runtime.exec = async () => ({ outcome: 'success', exitCode: 0, stdout: '__SDH_BG_PID__123\n__SDH_BG_STATUS__/SECRET/status' })
+  const args = { server: 'id-0', command: 'echo SECRET', workdir: '/SECRET', run_in_background: true }
+  await h.batch.execute({ tasks: [args] }, context)
+  await h.shell.execute(args, context)
+  const rows = h.taskHistory.snapshot(h.servers)
+  assert.equal(rows.length, 2)
+  h.taskHistory.updateStatus(rows[0].taskId, { cwd: '/SECRET', command: 'SECRET' })
+  assert.doesNotMatch(fs.readFileSync(h.file, 'utf8'), /SECRET/)
+  assert.doesNotMatch(JSON.stringify(rows), /SECRET/)
+})
+
+test('Windows failure retains its effective retry context', async t => {
+  const h = setup(t)
+  h.servers[6].facts.dialect = 'windows'
+  await h.batch.execute({ tasks: [{ server: 'id-6', command: 'exit 42', workdir: 'C:\\ops', timeoutMs: 7000 }] }, context)
+  const [row] = h.taskHistory.snapshot(h.servers)
+  assert.equal(row.status, 'failed')
+  assert.equal(row.dialect, 'windows')
+  assert.equal(row.cwd, 'C:\\ops')
+  assert.equal(row.timeoutMs, 7000)
+  assert.equal(row.background, false)
 })

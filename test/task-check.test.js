@@ -30,8 +30,8 @@ async function setup(t) {
   history.finish({ ...task, status: 'started', pid: 99, statusPath: '/tmp/task.status' })
   return { store, history, server, runtime, state, handler, task }
 }
-async function check(handler) {
-  const r = Readable.from([Buffer.from('{}')]); r.method = 'POST'; r.url = '/dsh-ssh-workbench/tasks/check'; r.headers = {}
+async function check(handler, body = {}) {
+  const r = Readable.from([Buffer.from(JSON.stringify(body))]); r.method = 'POST'; r.url = '/dsh-ssh-workbench/tasks/check'; r.headers = {}
   const res = { statusCode: 0, headers: {}, body: '', setHeader(k, v) { this.headers[k] = v }, end(v) { this.body = v ?? '' } }
   await handler(r, res)
   return { status: res.statusCode, json: JSON.parse(res.body) }
@@ -80,5 +80,57 @@ test('a renamed or removed resource is not silently verified', async t => {
   const result = await check(h.handler)
   assert.equal(result.status, 200)
   assert.equal(result.json.checked, 0)
+  assert.equal(result.json.skipped, 1)
   assert.equal(h.state.calls, before)
+})
+
+test('single task checks leave other tasks intact; malformed IDs never trigger batch reads', async t => {
+  const h = await setup(t)
+  const second = h.history.begin({ server: h.server, background: true })
+  h.history.finish({ ...second, status: 'started', statusPath: '/tmp/task.status' })
+  const result = (await check(h.handler, { taskId: second.taskId })).json
+  assert.equal(result.checked, 1)
+  assert.equal(result.success, 1)
+  assert.equal(result.entries.length, 2)
+  assert.equal(result.entries.find(e => e.taskId === h.task.taskId).status, 'started')
+  assert.equal((await check(h.handler, { taskId: second.taskId })).json.checked, 0)
+  for (const taskId of [null, '', '  ', 1]) assert.equal((await check(h.handler, { taskId })).status, 400)
+  assert.equal(h.state.calls, 1)
+})
+
+test('batch checks limit parallel reads and count each outcome', async t => {
+  const h = await setup(t)
+  for (let i = 0; i < 8; i++) {
+    const task = h.history.begin({ server: h.server, background: true })
+    h.history.finish({ ...task, status: 'started', statusPath: `/status/${i}` })
+  }
+  let active = 0, peak = 0
+  h.runtime.sftpRead = async (_, file) => {
+    peak = Math.max(peak, ++active)
+    await new Promise(resolve => setImmediate(resolve))
+    active--
+    if (file === '/status/0') throw new Error('offline')
+    return { content: file === '/status/1' ? 'exit 3' : 'exit 0', truncated: file === '/status/2' }
+  }
+  const { checked, success, failed, unknown, timedOut, skipped } = (await check(h.handler)).json
+  assert.equal(peak, 4)
+  assert.deepEqual([checked, success, failed, unknown, timedOut, skipped], [9, 6, 1, 2, 0, 0])
+})
+
+test('a timed out read stays bounded; late evidence cannot overwrite history', async t => {
+  const h = await setup(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let finish
+  h.runtime.sftpRead = () => new Promise(resolve => { finish = resolve })
+  const pending = check(h.handler)
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(4000)
+  const { checked, unknown, timedOut } = (await pending).json
+  assert.deepEqual([checked, unknown, timedOut], [1, 1, 1])
+  assert.equal((await check(h.handler)).json.skipped, 1)
+  finish({ content: 'exit 0' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.history.snapshot([h.server])[0].status, 'unknown')
+  h.runtime.sftpRead = async () => ({ content: 'exit 0' })
+  assert.equal((await check(h.handler)).json.success, 1)
 })

@@ -1,6 +1,6 @@
-# SSH Workbench 2.0.11 交付与验收说明
+# SSH Workbench 2.0.12 交付与验收说明
 
-日期：2026-12-27 ｜ 基线：v1.7.21（`2365a80`）｜ 交付：`dist/dsh-ssh-workbench-2.0.11.tgz`
+日期：2026-12-27 ｜ 基线：v1.7.21（`2365a80`）｜ 交付：`dist/dsh-ssh-workbench-2.0.12.tgz`
 
 ## 一、交付范围
 
@@ -25,10 +25,10 @@
 
 最终执行结果：
 
-- `npm test`：**342 项通过，0 失败**（含 DSH 0.4 绝对资源路径回归断言）（含暂存故障、批量预算、日志隐私、凭据、任务身份、后台状态核对、客户端结构回归）。
+- `npm test`：**354 项通过，0 失败**（含 DSH 0.4 绝对资源路径回归断言）（含暂存故障、批量预算、日志隐私、凭据、任务身份、后台状态核对、客户端结构回归）。
 - `npm run test:ssh`：`SSH INTEGRATION OK`。
 - `npm run test:ssh:sftp`：`SFTP INTEGRATION OK`。
-- `npm pack --ignore-scripts --pack-destination dist`：生成 `dist/dsh-ssh-workbench-2.0.11.tgz`，**103 个文件**；未包含安装脚本、`binding.gyp` 或 `.node`，保留 `dependencies` 为空的自包含约束。因本机用户 npm 缓存目录权限异常，打包和离线安装使用隔离临时缓存完成。
+- `npm pack --ignore-scripts --pack-destination dist`：生成 `dist/dsh-ssh-workbench-2.0.12.tgz`，**104 个文件**；未包含安装脚本、`binding.gyp` 或 `.node`，保留 `dependencies` 为空的自包含约束。因本机用户 npm 缓存目录权限异常，打包和离线安装使用隔离临时缓存完成。
 - 临时目录执行 `npm install --offline --ignore-scripts --legacy-peer-deps`：**added 1 package**，成功从发布包安装。
 - POSIX 后台启动器本地烟测：命令退出码为 7 时，`.status` 文件写入 `exit 7`。
 

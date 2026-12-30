@@ -281,7 +281,7 @@ test('UTF-8 batch summary survives long commands, timeout, background launch and
   })
   assert.match(text, /主机一 timeout/)
   assert.match(text, /主机二 started pid: 4242/)
-  assert.match(text, /主机三 failed/)
+  assert.match(text, /主机三 unknown/)
   assert.match(text, /断开/)
   assert.match(text, /output truncated/)
   assert.ok(Buffer.byteLength(text) <= 512)
