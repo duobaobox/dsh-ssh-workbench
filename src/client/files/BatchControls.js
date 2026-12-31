@@ -1,8 +1,7 @@
-import { h, React, useEffect, useRef, useState } from '../platform.js'
+import { h, React, useEffect, useState } from '../platform.js'
 import { icon, Modal, UiButton } from '../ui/controls.js'
 import { runFileBatch } from '../transfer/batch/index.js'
 import { filesThrottle } from '../transfer/progress.js'
-import { takeUploadSelection } from '../transfer/store.js'
 import { messageOf } from '../api.js'
 import { isAbsoluteFilePath } from './paths.js'
 
@@ -20,19 +19,19 @@ export function useBatchSelection(entries, target, showHidden) {
   return { picked, setPicked, toggle, scope }
 }
 
-export function BatchControls({ selection, visibleEntries, target, currentTarget, busy, t, filesPost, setError, setNotice, setBusy, loadDir, beginTransfer, patchTransfer, endTransfer, pushRecord, onClose }) {
+export function BatchControls({ selection, visibleEntries, folderFiles, target, currentTarget, busy, t, filesPost, setError, setNotice, setBusy, loadDir, beginTransfer, patchTransfer, endTransfer, pushRecord, onClose }) {
   const { picked, setPicked } = selection
-  const [action, setAction] = useState('')
+  const uploading = !!folderFiles
+  const [operation, setOperation] = useState('')
   const [destination, setDestination] = useState('')
-  const [files, setFiles] = useState([])
-  const picker = useRef(null), intent = useRef(null)
-  const selected = visibleEntries.filter(entry => picked.has(entry.path))
-  const uploading = action === 'upload'
+  const action = uploading ? 'upload' : operation
+  const files = folderFiles || []
+  const selected = picked ? visibleEntries.filter(entry => picked.has(entry.path)) : []
   const needsPath = action === 'copy' || action === 'move'
   const items = uploading ? files : selected
-  const cancel = () => { setAction(''); setFiles([]); setDestination('') }
+  const cancel = () => { if (uploading) onClose(); else { setOperation(''); setDestination('') } }
   const start = async () => {
-    if (busy || !items.length || (needsPath && !isAbsoluteFilePath(destination))) return
+    if (uploading === !!picked || busy || !items.length || items.length > 2000 || (needsPath && !isAbsoluteFilePath(destination))) return
     if (Object.keys(target).some(key => target[key] !== currentTarget.current[key])) return
     const controller = new AbortController()
     const startedAt = Date.now(), label = t(names[action])
@@ -46,7 +45,7 @@ export function BatchControls({ selection, visibleEntries, target, currentTarget
     })
     setBusy('batch'); setError(''); setNotice('')
     beginTransfer({ kind: action, label, destination: `${target.server} · ${target.dir} → ${output}`, cancel: () => controller.abort() })
-    cancel(); onClose()
+    onClose()
     let failure, cancelled = false
     try {
       const result = await runFileBatch({ action, ref: target.resourceId, entries: selected, files, destination: output, filesPost, signal: controller.signal,
@@ -60,7 +59,8 @@ export function BatchControls({ selection, visibleEntries, target, currentTarget
     } finally {
       const failedCount = results.filter(row => row.status === 'failed').length
       const status = cancelled ? 'cancelled' : failure || failedCount ? (results.some(row => row.status === 'completed') ? 'partial' : 'failed') : 'completed'
-      pushRecord({ direction: action, name: `${items[0].webkitRelativePath || items[0].name} (${items.length})`, kind: 'folder', source: target.dir, destination: output,
+      const name = uploading ? items[0].webkitRelativePath.split('/')[0] : items[0].name
+      pushRecord({ direction: action, name: `${name} (${items.length})`, kind: 'folder', source: uploading ? name : target.dir, destination: output,
         status, results, error: failure, startedAt, failedCount, bytes: progress.bytes, totalBytes: progress.totalBytes, fileCount: progress.total,
         averageSpeed: progress.bytes / Math.max(1, (Date.now() - startedAt) / 1000) })
       setBusy(''); endTransfer()
@@ -72,18 +72,12 @@ export function BatchControls({ selection, visibleEntries, target, currentTarget
   const all = !!selected.length && selected.length === visibleEntries.length
   const button = (key, onClick, disabled = false) => h(UiButton, { key, size: 'sm', variant: 'outline', onClick, disabled: !!busy || disabled }, t(key))
   return h(React.Fragment, null,
-    h('div', { 'data-sdh-batch': '', style: { display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', padding: '6px 10px', fontSize: 12 } },
+    picked ? h('div', { 'data-sdh-batch': '', style: { display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', padding: '6px 10px', fontSize: 12 } },
       h('span', null, `${selected.length}/${visibleEntries.length}`),
       button(all ? 'files.clearSelection' : 'files.selectAll', () => setPicked(new Set(all ? [] : visibleEntries.map(e => e.path)))),
       selected.length && !all ? button('files.clearSelection', () => setPicked(new Set())) : null,
-      ...['download', 'copy', 'move', 'delete'].map(key => button(names[key], () => setAction(key), !selected.length)),
-      h('input', { type: 'file', hidden: true, webkitdirectory: '', multiple: true, ref: picker, onChange: event => {
-        const files = Array.from(event.target.files); event.target.value = ''
-        if (!takeUploadSelection(intent, currentTarget.current)) return setError(t('files.targetChanged'))
-        if (files.length) { setFiles(files); setAction('upload') }
-      } }),
-      button('files.folderUpload', () => { intent.current = { ...target }; picker.current.click() }),
-      button('common.close', onClose)),
+      ...['download', 'copy', 'move', 'delete'].map(key => button(names[key], () => setOperation(key), !selected.length)),
+      button('common.close', onClose)) : null,
     action ? h(Modal, { name: 'batch-review', open: true, title: t(names[action]) + ` (${items.length})`, closeLabel: t('common.close'), width: 460, onClose: cancel,
       footer: h(React.Fragment, null, button('files.cancel', cancel), h(UiButton, { variant: 'primary', disabled: busy || items.length > 2000 || (needsPath && !isAbsoluteFilePath(destination)), onClick: start }, t('files.confirm'))) },
       h('strong', { style: { overflowWrap: 'anywhere' } }, `${target.server} · ${target.dir}`),

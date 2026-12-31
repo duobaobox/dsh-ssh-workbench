@@ -199,7 +199,7 @@ scenario('workbench file pane exposes the documented toolbar', async ({ page }) 
   await openWorkbench(page)
   const labels = await toolbarOf(page)
   assert(labels.length >= 6, `toolbar looks empty: ${JSON.stringify(labels)}`)
-  for (const expected of ['后退', '回到根目录', '上传文件', '新建文件夹', '显示隐藏文件', '刷新', '列表视图', '网格视图']) {
+  for (const expected of ['后退', '回到根目录', '上传', '多选', '新建文件夹', '显示隐藏文件', '刷新', '列表视图', '网格视图']) {
     assert(labels.includes(expected), `toolbar is missing ${expected}: ${JSON.stringify(labels)}`)
   }
   // Order: the view switch trails the tools it complements. Local panes have no

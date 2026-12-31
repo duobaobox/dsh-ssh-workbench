@@ -1,5 +1,7 @@
 const zh = {
-  'files.batch': '多选与文件夹传输',
+  'files.batch': '多选',
+  'files.uploadMenu': '上传',
+  'files.folderUnsupported': '浏览器未提供文件夹层级，请使用支持目录选择的浏览器。',
   'files.selectAll': '全选',
   'files.clearSelection': '清空选择',
   'files.folderUpload': '上传文件夹',

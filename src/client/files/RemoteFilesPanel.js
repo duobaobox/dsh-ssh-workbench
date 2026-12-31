@@ -2,7 +2,7 @@ import { Modal, Select, UiButton, ensurePanelStyle, icon, iconClose, iconEye, ic
 import { api, messageOf, post } from '../api.js'
 import { FILES_IMAGE_TYPES, FILES_SEARCH_EXCLUDED, FILES_THUMB_CONCURRENCY, FILES_THUMB_MAX_BYTES, baseNameOf, dirNameOf, filePathDepth, filesExtension, filesFormatBytes, filesFormatTime, isWithinFilePath, parentRemotePath, pathSeparatorFor, refreshingIcon, relativeToRoot } from './paths.js'
 import { LOCAL_REF, React, h, primitives, useCallback, useEffect, useRef, useState } from '../platform.js'
-import { transferStore } from '../transfer/store.js'
+import { takeUploadSelection, transferStore } from '../transfer/store.js'
 import { transferCenter } from '../transfer/center.js'
 import { useFilePlaces } from './places.js'
 import { FileViewport } from './viewport.js'
@@ -86,6 +86,9 @@ function RemoteFilesPanel(props) {
   const [discardTarget, setDiscardTarget] = useState(null)
   const uploadInputRef = useRef(null)
   const uploadIntent = useRef(null)
+  const folderInput = useRef(null), folderIntent = useRef(null)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [folderSelection, setFolderSelection] = useState(null)
   const resource = servers.find(row => row.id === server || row.name === server)
   const resourceId = resource?.id || server
   const places = useFilePlaces({ localMode, navRoot, resourceId: localMode ? resourceId : resource?.id, server, dir })
@@ -788,6 +791,18 @@ function RemoteFilesPanel(props) {
   }
 
   const selection = useBatchSelection(entries, target, showHidden)
+  const folderFiles = folderSelection?.scope === selection.scope ? folderSelection.files : null
+  useEffect(() => { setUploadOpen(false); setFolderSelection(null) }, [selection.scope, historyOpen, !!selection.picked])
+  useEffect(() => { if (historyOpen) selection.setPicked(null) }, [historyOpen])
+  const onFolder = event => {
+    const files = Array.from(event.target.files || [])
+    event.target.value = ''
+    const valid = takeUploadSelection(folderIntent, currentTarget.current)
+    if (!files.length) return
+    if (!valid || selection.picked || historyOpen || busy || server !== target.server) return setError(t('files.targetChanged'))
+    if (files.some(file => !file.webkitRelativePath?.includes('/'))) return setError(t('files.folderUnsupported'))
+    setFolderSelection({ scope: selection.scope, files })
+  }
   const { visibleEntries, renderListRow, renderGridTile } = createFileEntries({ selection, showHidden, entries, navigate, openFile, getTriggerProps, menuTargetOf, renderRowMenu, thumbs, observeThumb })
   const upRow = dir === navRoot ? null : h('div', {
     className: 'dsh-ssh-workbench-files-row', role: 'button', tabIndex: 0, title: t('files.up'),
@@ -1163,7 +1178,7 @@ function RemoteFilesPanel(props) {
     : null
 
   const { renameCard, renameOverwriteCard, deleteCard, newFolderModal } = renderFileDialogs({ renameTarget, t, busy, setRenameTarget, submitRename, error, renameValue, setRenameValue, renameOverwrite, setRenameOverwrite, submitRenameOverwrite, changeDetails, entries, deleteTarget, setDeleteTarget, confirmDelete, dialog, setDialog, submitDialog })
-  const { historyPanel } = renderTransferHistory({ historyOpen, jobs, t, records, clearRecords, setHistoryOpen, volatileHistory, server, setNotice, triggerUploadInput, busy, transfer, setDiscardTarget, removeRecord })
+  const { historyPanel } = renderTransferHistory({ historyOpen, jobs, t, records, clearRecords, setHistoryOpen, volatileHistory, server, servers, setNotice, triggerUploadInput, busy, transfer, setDiscardTarget, removeRecord })
   // Portal the row confirmation out of the column so the list never
   // reflows while it is visible.
   const filesToastNode = toast && Toast
@@ -1243,7 +1258,7 @@ function RemoteFilesPanel(props) {
                 })
               : null,
           ),
-      localChrome
+      localChrome || selection.picked
         ? null
         : h('input', {
             ref: uploadInputRef,
@@ -1252,14 +1267,14 @@ function RemoteFilesPanel(props) {
             style: { display: 'none' },
             onChange: onPickedFiles,
           }),
-      localChrome
-        ? null
-        : tool(t('files.upload'), iconUpload(), () => triggerUploadInput(), !server || transfer != null),
-      localChrome
+      localChrome || selection.picked || historyOpen ? null : h('input', { type: 'file', hidden: true, webkitdirectory: '', multiple: true, ref: folderInput, onChange: onFolder }),
+      localChrome || selection.picked || historyOpen ? null
+        : tool(t('files.uploadMenu'), iconUpload(), () => setUploadOpen(open => !open), !server || !!busy || loading || listingFailed, { 'aria-expanded': uploadOpen }),
+      localChrome || selection.picked || historyOpen
         ? null
         : tool(t('files.newFolder'), iconFolderPlus(), () => setDialog({ value: '' }), !server || transfer != null),
       !localChrome ? tool(t('files.batch'), batchIcon(), () => {
-        setHistoryOpen(false); setSearchOpen(false); setQuery('')
+        setHistoryOpen(false); setSearchOpen(false); setQuery(''); setUploadOpen(false)
         selection.setPicked(selection.picked ? null : new Set())
       }, !server || !!busy || loading || listingFailed, { 'aria-pressed': !!selection.picked }) : null,
       places.button(t),
@@ -1275,9 +1290,17 @@ function RemoteFilesPanel(props) {
       appsControl,
     ),
     searchBar,
-    selection.picked && !historyOpen && !searchOpen && !loading ? h(BatchControls, {
-      key: selection.scope, selection, visibleEntries, target, currentTarget, busy: !!busy || !!transfer, t, ...transferUI,
-      beginTransfer, patchTransfer, endTransfer, pushRecord, onClose: () => selection.setPicked(null),
+    uploadOpen && !selection.picked && !historyOpen ? h('div', { role: 'group', 'aria-label': t('files.uploadMenu'), 'data-sdh-upload-options': '',
+      style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, padding: '6px 10px' },
+      onKeyDown: e => { if (e.key === 'Escape') setUploadOpen(false) },
+    },
+      h(UiButton, { size: 'sm', variant: 'outline', onClick: () => { setUploadOpen(false); triggerUploadInput() } }, t('files.upload')),
+      h(UiButton, { size: 'sm', variant: 'outline', onClick: () => { setUploadOpen(false); folderIntent.current = { ...target }; folderInput.current.click() } }, t('files.folderUpload')),
+      tool(t('common.close'), iconClose(), () => setUploadOpen(false), false, { style: { marginLeft: 'auto' } }),
+    ) : null,
+    (selection.picked || folderFiles) && !historyOpen && !searchOpen && !loading ? h(BatchControls, {
+      key: selection.scope, selection, visibleEntries, folderFiles, target, currentTarget, busy: !!busy || !!transfer, t, ...transferUI,
+      beginTransfer, patchTransfer, endTransfer, pushRecord, onClose: () => { selection.setPicked(null); setFolderSelection(null) },
     }) : null,
     error ? h('div', { role: 'alert', style: { padding: '6px 10px 0', color: 'var(--dsw-alias-state-error-primary)', fontSize: 12, lineHeight: '18px', wordBreak: 'break-all' } }, error) : null,
     error && listingFailed && props.resourceHeader && !busy && !transfer

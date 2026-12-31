@@ -26,6 +26,7 @@ window.fetch = async (url, options) => {
   switch (route) {
     case 'terminal/input': case 'terminal/close': case 'terminal/resize': return result({})
     case 'sftp/remove': return result({ removed: true })
+    case 'sftp/mkdir': return result({ path: data.path })
     case 'terminal/open': return result({ session: `pty${++ptySeq}` })
     case 'localfs/root': return result({ root: '/local' })
     case 'sftp/home': return result({ home: '/' })
@@ -86,7 +87,7 @@ async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTe
   const root = ReactDOM.createRoot(document.querySelector('main'))
   let opened
   const useTabInfo = () => ({ tab: { actions: { openTab: (...args) => { opened = args } } } })
-  const panel = (id, controlledServer) => h('section', { id, style: { height: 500, width: 600 } },
+  const panel = (id, controlledServer) => h('section', { id, style: { height: 500, width: id === 'left' ? 375 : 600 } },
     h(RemoteFilesPanel, { controlledServer, hideServerPicker: true }))
   const render = server => root.render(h(React.Fragment, null,
     h(SshGuideEntry, { useTabInfo }), panel('left', 'one'), panel('right', server)))
@@ -112,8 +113,15 @@ async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTe
     input(pane).dispatchEvent(new Event('change', { bubbles: true }))
     check(!input(pane).files.length, 'selection must reset for same-file retries')
   }
-  button(left, 'upload').click()
-  button(right, 'upload').click()
+  const named = (parent, key) => Array.from(parent.querySelectorAll('button')).find(node => node.textContent === key)
+  async function chooseUpload(pane, key = 'upload') {
+    button(pane, 'uploadMenu').click()
+    await until(() => named(pane, 'files.' + key), 'upload choices')
+    named(pane, 'files.' + key).click()
+    await until(() => !pane.querySelector('[data-sdh-upload-options]'), 'close choices')
+  }
+  await chooseUpload(left)
+  await chooseUpload(right)
   check(pickers.length === 2 && pickers[0] === input(left) && pickers[1] === input(right), 'wrong panel picker')
 
   async function rejectSelection(pane) {
@@ -128,7 +136,7 @@ async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTe
   await rejectSelection(right)
   button(right, 'back').click()
   await until(() => right.textContent.includes('two-folder') && !right.querySelector('[role=alert]'), 'back')
-  button(right, 'upload').click()
+  await chooseUpload(right)
   render('three')
   await until(() => right.textContent.includes('three-folder'), 'switch server')
   check(input(right) === pickers[2], 'server change must exercise the same picker')
@@ -143,7 +151,6 @@ async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTe
     chunk.route === 'sftp/write-chunk' && chunk.session === 'upload' && atob(chunk.contentBase64) === 'abc' &&
     close.route === 'sftp/close-write' && !close.abort && commit.action === 'commit' && commit.ref === 'one',
   'unexpected transfer: ' + JSON.stringify(writes))
-  const named = (parent, key) => Array.from(parent.querySelectorAll('button')).find(node => node.textContent === key)
   button(left, 'places').click()
   await until(() => named(left, 'files.favoriteAdd') && !named(left, 'files.favoriteAdd').disabled, 'favorite enabled')
   named(left, 'files.favoriteAdd').click()
@@ -152,8 +159,28 @@ async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTe
   button(right, 'places').click()
   await until(() => named(right, 'files.favoriteAdd'), 'isolated favorites')
   right.querySelector('[data-sdh-modal] button[aria-label]').click()
+  await chooseUpload(left, 'folderUpload')
+  const folderPicker = left.querySelector('input[webkitdirectory]')
+  check(pickers.at(-1) === folderPicker, 'folder picker not opened')
+  const folderData = new DataTransfer()
+  const localFile = new File(['demo'], 'inside.txt')
+  Object.defineProperty(localFile, 'webkitRelativePath', { value: 'Local/inside.txt' })
+  folderData.items.add(localFile)
+  folderPicker.files = folderData.files
+  folderPicker.dispatchEvent(new Event('change', { bubbles: true }))
+  await until(() => left.textContent.includes('Local/inside.txt') && named(left, 'files.cancel'), 'independent folder review')
+  named(left, 'files.cancel').click()
+  await until(() => !left.querySelector('[data-sdh-modal]'), 'cancel folder')
+  await chooseUpload(left, 'folderUpload')
+  const retryData = new DataTransfer(); retryData.items.add(localFile)
+  folderPicker.files = retryData.files
+  folderPicker.dispatchEvent(new Event('change', { bubbles: true }))
+  await until(() => named(left, 'files.confirm'), 'folder confirmation')
+  named(left, 'files.confirm').click()
+  await until(() => requests.some(r => r.batch && r.action === 'commit' && r.ref === 'one' && r.stage.targetPath === '/Local/inside.txt') && !button(left, 'batch').disabled, 'folder committed outside selection')
   button(left, 'batch').click()
   await until(() => left.querySelector('[role=checkbox]'), 'batch selection')
+  check(!button(left, 'uploadMenu') && !named(left, 'files.folderUpload') && !input(left), 'uploads available in selection mode')
   left.querySelector('[role=checkbox]').click()
   await until(() => left.querySelector('[aria-checked=true]'), 'list selection')
   button(left, 'viewGrid').click()
@@ -167,20 +194,35 @@ async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTe
   await until(() => named(left, 'files.confirm'), 'confirm delete')
   named(left, 'files.confirm').click()
   await until(() => requests.some(r => r.route === 'sftp/remove' && r.batch && r.path === '/one-folder'), 'approved batch')
-  await until(() => !button(left, 'upload').disabled, 'ready after batch')
+  await until(() => button(left, 'uploadMenu') && !button(left, 'uploadMenu').disabled, 'ready after batch')
   button(right, 'history').click()
   await until(() => right.querySelector('[data-sdh-transfer-direction=delete] details'), 'shared batch log')
+  const history = right.querySelector('[data-sdh-transfer-history]')
+  const key = 'dsh-ssh-workbench.files.transfers.v1'
+  const long = 'filename'.repeat(24) + '.html'
+  const records = JSON.parse(localStorage.getItem(key))
+  records.unshift({ id: 'long', direction: 'upload', name: long, targetServer: 'one', source: long, destination: '/' + long, status: 'completed', results: [{ path: long, status: 'completed' }] })
+  localStorage.setItem(key, JSON.stringify(records))
+  window.dispatchEvent(new StorageEvent('storage', { key }))
+  await until(() => history.textContent.includes(long), 'long transfer name')
+  history.querySelector('summary').click()
+  await until(() => history.querySelector('details[open] div'), 'expanded result')
+  for (const width of [375, 300]) {
+    right.style.width = width + 'px'
+    check(history.clientWidth <= width && history.scrollWidth <= history.clientWidth && [...history.querySelectorAll('*')].every(el => !el.clientWidth || el.scrollWidth <= el.clientWidth + 1), 'overflow at ' + width)
+  }
+  right.style.width = '600px'
   let release
   writeGate = new Promise(resolve => { release = resolve })
-  button(left, 'upload').click(); select(left)
-  await until(() => right.querySelector('[data-sdh-job]') && requests.filter(r => r.route === 'sftp/write-chunk').length === 2, 'cross-panel live job')
+  await chooseUpload(left); select(left)
+  await until(() => right.querySelector('[data-sdh-job]') && requests.filter(r => !r.batch && r.route === 'sftp/write-chunk').length === 2, 'cross-panel live job')
   root.render(h(React.Fragment, null, h(SshGuideEntry, { useTabInfo }), null, panel('right', 'three')))
   await until(() => !document.querySelector('#left'), 'owner detached')
   check(right.querySelector('[data-sdh-job]').textContent.includes('one'), 'job lost its original destination')
   right.querySelector('[data-sdh-job] button').click()
   release()
   await until(() => !right.querySelector('[data-sdh-job]') && right.querySelector('[data-sdh-transfer-status=cancelled]'), 'remote cancellation')
-  check(requests.filter(r => r.action === 'commit').length === 1, 'cancelled job published')
+  check(requests.filter(r => !r.batch && r.action === 'commit').length === 1, 'cancelled job published')
   button(right, 'history').click()
   large = true
   button(right, 'refresh').click()
@@ -221,7 +263,7 @@ async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTe
   check(requests.filter(r => r.route === 'terminal/open').every(r => r.expectedTarget?.host === 'one.test'), 'unbound target')
   root.unmount()
   const summary = await stressDownload(createDownloadActions, filesTransferPercent)
-  if (!errors.length) report.textContent = `PASS: guide, isolated pickers, stale targets, upload, favorites, batch review, detached cancellation, 10000 entries (${peak} list/${grid} grid mounted), 6 terminals, OSC 7 follow, fresh reconnect, ${summary}`
+  if (!errors.length) report.textContent = `PASS: guide, isolated pickers, separate folder upload, 375/300px history, stale targets, upload, favorites, batch review, detached cancellation, 10000 entries (${peak} list/${grid} grid mounted), 6 terminals, OSC 7 follow, fresh reconnect, ${summary}`
 }
 
 window.__ModuleLoader__ = {

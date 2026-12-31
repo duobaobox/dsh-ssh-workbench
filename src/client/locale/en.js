@@ -1,5 +1,7 @@
 const en = {
-  'files.batch': 'Select and transfer folders',
+  'files.batch': 'Select items',
+  'files.uploadMenu': 'Upload',
+  'files.folderUnsupported': 'Folder paths are unavailable. Use a browser with directory selection support.',
   'files.selectAll': 'Select all',
   'files.clearSelection': 'Clear selection',
   'files.folderUpload': 'Upload folder',
