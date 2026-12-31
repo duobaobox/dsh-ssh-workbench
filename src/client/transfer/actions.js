@@ -1,5 +1,6 @@
 import { filesNewTransferRecord, filesReserveAvailableName, filesRunChunkWindow, filesSuggestAvailableName, filesThrottle } from './progress.js'
 import { takeUploadSelection, transferStore } from './store.js'
+import { transferCenter } from './center.js'
 import { filesBase64ToBytes, filesBytesToBase64, filesTransferPercent } from './chunks.js'
 import { useEffect, useRef } from '../platform.js'
 import { baseNameOf, joinRemotePath } from '../files/paths.js'
@@ -16,17 +17,15 @@ function useUploadActions({ server, setTransfer, dir, setConflict, filesPost, t,
   const patchRecord = transferStore.patch
   const removeRecord = transferStore.remove
   const clearRecords = transferStore.clearCompleted
-  const beginTransfer = fields => setTransfer({ startedAt: Date.now(), doneBytes: 0, totalBytes: 0, percent: 0, speed: 0, destination: `${server} · ${dir}`, ...fields })
-  const patchTransfer = (patch) => setTransfer((current) => (current ? { ...current, ...patch } : current))
-  const endTransfer = () => setTransfer(null)
-  const cancelTransfer = () => {
-    setTransfer((current) => {
-      if (current && typeof current.cancel === 'function') {
-        try { current.cancel() } catch { /* cancellation is best effort */ }
-      }
-      return current
-    })
+  // Each async action keeps its own handle even when React re-renders or unmounts.
+  let job
+  const beginTransfer = fields => {
+    job = transferCenter.begin(target, fields)
+    setTransfer(job.read())
   }
+  const patchTransfer = delta => { job.patch(delta); setTransfer(job.read()) }
+  const endTransfer = () => { job.end(); setTransfer(null) }
+  const cancelTransfer = () => transfer?.cancel()
   const transferProgress = (doneBytes, totalBytes, startedAt) => ({
     doneBytes,
     totalBytes,
@@ -35,12 +34,22 @@ function useUploadActions({ server, setTransfer, dir, setConflict, filesPost, t,
   })
 
   // ── upload conflict dialog bridge ───────────────────────────────────
+  const attached = useRef(false)
   const conflictResolver = useRef(null)
-  useEffect(() => () => {
-    conflictResolver.current?.({ action: 'cancel' })
-    conflictResolver.current = null
-  }, [server])
+  useEffect(() => {
+    attached.current = true
+    setConflict(null)
+    return () => {
+      attached.current = false
+      conflictResolver.current?.({ action: 'cancel' })
+      conflictResolver.current = null
+    }
+  }, [server, dir, target.session, target.resourceId])
   const askConflict = (request) => new Promise((resolve) => {
+    if (!attached.current || job.read()?.cancelling || Object.keys(target).some(key => target[key] !== currentTarget.current[key])) {
+      resolve({ action: 'cancel' })
+      return
+    }
     conflictResolver.current = resolve
     setConflict({ ...request, applyAll: false, renameMode: false, renameValue: request.suggestedName || request.name })
   })
@@ -81,7 +90,7 @@ function useUploadActions({ server, setTransfer, dir, setConflict, filesPost, t,
     input.click()
   }
   const discardPartial = async record => {
-    if (!record?.stage?.part || record.targetServer !== server || busy || transfer) return
+    if (transferCenter.read().some(job => job.recordId === record?.id) || !record?.stage?.part || record.targetServer !== server || busy || transfer) return
     setBusy('discard')
     try {
       const result = await stageRequest('discard', { stage: record.stage, saved: true })
@@ -117,7 +126,7 @@ function useUploadActions({ server, setTransfer, dir, setConflict, filesPost, t,
     let listing = entries
     try {
       const body = await filesPost('/sftp/list', { ref: server, path: dir, refresh: true })
-      listing = body.result || []
+      if (Array.isArray(body.result)) listing = body.result
     } catch { /* keep the cached listing */ }
     const reserved = new Set(listing.map((entry) => entry.name))
     const existingDirs = new Set(listing.filter((entry) => entry.type === 'dir').map((entry) => entry.name))
@@ -195,6 +204,7 @@ function useUploadActions({ server, setTransfer, dir, setConflict, filesPost, t,
           sessionOpen = false
           await commitStage(stage, controller)
           reserved.add(target.name)
+          fileDone = 0
           doneBytes += file.size
           uploaded += 1
           report(true)
@@ -273,7 +283,7 @@ function useUploadActions({ server, setTransfer, dir, setConflict, filesPost, t,
   }
 
   const resumeUpload = async (record, file) => {
-    if (!record || !file || busy || transfer) return
+    if (!record || !file || busy || transfer || transferCenter.read().some(job => job.recordId === record.id)) return
     const startOffset = record.contiguousBytes
     if (!record.stage || record.stage.partPath !== record.partPath || record.stage.targetPath !== record.targetPath ||
         !Number.isSafeInteger(startOffset) || startOffset < 0 || startOffset > file.size) {
@@ -294,7 +304,7 @@ function useUploadActions({ server, setTransfer, dir, setConflict, filesPost, t,
     setError('')
     setNotice('')
     beginTransfer({
-      kind: 'upload', label: t('files.stageChecking', { name: file.name }),
+      kind: 'upload', recordId: record.id, destination: `${server} · ${record.targetPath}`, label: t('files.stageChecking', { name: file.name }),
       totalBytes: file.size, doneBytes: startOffset, percent: filesTransferPercent(startOffset, file.size),
       cancel: () => { controller.abort(); resolveConflict({ action: 'cancel' }) },
     })

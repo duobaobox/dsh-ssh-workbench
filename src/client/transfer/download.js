@@ -17,7 +17,7 @@ function createDownloadActions({ setBusy, setError, setNotice, beginTransfer, t,
     setBusy('download')
     setError('')
     setNotice('')
-    beginTransfer({ kind: 'download', label: t('files.transferDownloading', { name: entry.name }), totalBytes: entry.size, cancel: () => controller.abort() })
+    beginTransfer({ kind: 'download', destination: `${server} · ${entry.path} → ${destinationName}`, label: t('files.transferDownloading', { name: entry.name }), totalBytes: entry.size, cancel: () => controller.abort() })
     let session = ''
     let received = 0
     let writable = null
@@ -90,13 +90,14 @@ function createDownloadActions({ setBusy, setError, setNotice, beginTransfer, t,
     setBusy('download')
     setError('')
     setNotice('')
-    beginTransfer({ kind: 'download', label: t('files.transferDownloading', { name: entry.name }), totalBytes: entry.size, cancel: () => controller.abort() })
+    beginTransfer({ kind: 'download', destination: `${server} · ${entry.path} → ${entry.name}`, label: t('files.transferDownloading', { name: entry.name }), totalBytes: entry.size, cancel: () => controller.abort() })
     let session = ''
     let received = 0
     try {
       const opened = await filesPost('/sftp/open-read', { ref: server, path: entry.path })
       session = opened.result.session
       const size = opened.result.size ?? entry.size
+      if (!Number.isSafeInteger(size) || size < 0 || size > FILES_DOWNLOAD_LIMIT) throw new Error(t('files.downloadStreamUnsupported'))
       const data = new Uint8Array(size)
       const report = filesThrottle(() => patchTransfer({ label: t('files.transferDownloading', { name: entry.name }), ...transferProgress(received, size, startedAt) }))
       const outcome = await filesRunChunkWindow({

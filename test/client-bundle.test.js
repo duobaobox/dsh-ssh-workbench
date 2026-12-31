@@ -800,7 +800,7 @@ test('the file pane can switch between list and grid views', () => {
   // search toggle directly.
   assert.match(
     bundleSource,
-    /: tool\(t\('files\.history'\), iconHistory\(\), \(\) => setHistoryOpen\(\(value\) => !value\), !server\),\s*\n\s*viewSwitch,/,
+    /: tool\(t\('files\.history'\), iconHistory\(\), \(\) => setHistoryOpen\(\(value\) => !value\), false\),\s*\n\s*viewSwitch,/,
   )
   // Rows and tiles share one trigger wiring and differ only in markup.
   assert.match(bundleSource, /const entryTriggerProps = \(entry\) => \{/)

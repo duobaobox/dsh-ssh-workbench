@@ -2,7 +2,7 @@ import { h } from '../platform.js'
 import { nativeFileIcon, nativeFolderIcon } from './icons.js'
 import { FILES_IMAGE_TYPES, filesExtension } from './paths.js'
 
-function createFileEntries({ showHidden, entries, navigate, openFile, getTriggerProps, menuTargetOf, renderRowMenu, thumbs, observeThumb }) {
+function createFileEntries({ selection, showHidden, entries, navigate, openFile, getTriggerProps, menuTargetOf, renderRowMenu, thumbs, observeThumb }) {
   // ── render helpers ─────────────────────────────────────────────────
   // Dot-prefixed names are hidden on every POSIX system and are also what
   // remote Windows servers report through SFTP; a backend that can see a
@@ -13,6 +13,13 @@ function createFileEntries({ showHidden, entries, navigate, openFile, getTrigger
   // box around the icon and label differs between the two views.
   const entryTriggerProps = (entry) => {
     const isDir = entry.type === 'dir'
+    if (selection.picked) return {
+      role: 'checkbox', tabIndex: 0, 'aria-checked': selection.picked.has(entry.path),
+      onClick: () => selection.toggle(entry),
+      onKeyDown: event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selection.toggle(entry) }
+      },
+    }
     const handlers = {
       onClick: () => { if (isDir) navigate(entry.path); else openFile(entry) },
       onKeyDown: (event) => {
@@ -26,6 +33,8 @@ function createFileEntries({ showHidden, entries, navigate, openFile, getTrigger
     // keep the row a plain button otherwise.
     return getTriggerProps ? getTriggerProps(menuTargetOf(entry), handlers) : { ...handlers, tabIndex: 0 }
   }
+  const selectionMark = (entry, tile) => selection.picked ? h('span', { 'aria-hidden': true,
+    style: { flexShrink: 0, ...(tile ? { position: 'absolute', left: 6, top: 6 } : {}) } }, selection.picked.has(entry.path) ? '☑' : '☐') : null
   const renderListRow = (entry) => {
     const isDir = entry.type === 'dir'
     return h('div', {
@@ -36,9 +45,10 @@ function createFileEntries({ showHidden, entries, navigate, openFile, getTrigger
       role: 'button',
       ...entryTriggerProps(entry),
     },
+      selectionMark(entry, false),
       h('span', { style: { display: 'inline-flex', flexShrink: 0, color: isDir ? 'var(--dsw-alias-label-tertiary)' : undefined } }, isDir ? nativeFolderIcon(false) : nativeFileIcon(entry.name)),
       h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, entry.name),
-      renderRowMenu(entry),
+      selection.picked ? null : renderRowMenu(entry),
     )
   }
   const renderGridTile = (entry) => {
@@ -54,6 +64,7 @@ function createFileEntries({ showHidden, entries, navigate, openFile, getTrigger
       role: 'button',
       ...entryTriggerProps(entry),
     },
+      selectionMark(entry, true),
       h('span', {
         className: 'dsh-ssh-workbench-files-tile-icon',
         style: { color: isDir ? 'var(--dsw-alias-label-tertiary)' : undefined, height: isImage ? 56 : undefined },
@@ -68,7 +79,7 @@ function createFileEntries({ showHidden, entries, navigate, openFile, getTrigger
               }, nativeFileIcon(entry.name, 30)),
       ),
       h('span', { className: 'dsh-ssh-workbench-files-tile-name' }, entry.name),
-      renderRowMenu(entry),
+      selection.picked ? null : renderRowMenu(entry),
     )
   }
   return { visibleEntries, renderListRow, renderGridTile }

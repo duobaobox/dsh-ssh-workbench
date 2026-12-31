@@ -299,6 +299,13 @@ test('routes expose terminal sessions and the local workbench filesystem', async
   const remote = await call(handler, 'POST', '/dsh-ssh-workbench/terminal/open', { kind: 'remote', ref: 'web-1' })
   assert.equal(remote.status, 200)
   assert.equal(state.terminals.at(-1).server.name, 'web-1')
+  const expectedTarget = { ...state.servers[0] }
+  const reopen = () => call(handler, 'POST', '/dsh-ssh-workbench/terminal/open', { kind: 'remote', ref: 'web-1', expectedTarget })
+  assert.equal((await reopen()).status, 200)
+  const count = state.terminals.length
+  expectedTarget.host = 'other'
+  assert.equal((await reopen()).status, 409)
+  assert.equal(state.terminals.length, count)
 
   const unknown = await call(handler, 'POST', '/dsh-ssh-workbench/terminal/open', { kind: 'remote', ref: 'nope' })
   assert.equal(unknown.status, 404)

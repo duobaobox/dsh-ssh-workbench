@@ -3,6 +3,10 @@ import { api, messageOf, post } from '../api.js'
 import { FILES_IMAGE_TYPES, FILES_SEARCH_EXCLUDED, FILES_THUMB_CONCURRENCY, FILES_THUMB_MAX_BYTES, baseNameOf, dirNameOf, filePathDepth, filesExtension, filesFormatBytes, filesFormatTime, isWithinFilePath, parentRemotePath, pathSeparatorFor, refreshingIcon, relativeToRoot } from './paths.js'
 import { LOCAL_REF, React, h, primitives, useCallback, useEffect, useRef, useState } from '../platform.js'
 import { transferStore } from '../transfer/store.js'
+import { transferCenter } from '../transfer/center.js'
+import { useFilePlaces } from './places.js'
+import { FileViewport } from './viewport.js'
+import { BatchControls, batchIcon, useBatchSelection } from './BatchControls.js'
 import { services } from '../state/services.js'
 import { FILES_MENU_TARGET, filesMenuEntryOf, filesMenuPanels } from './menu.js'
 import { launchHostApplication, loadHostApplications, loadHostFileApplications, openHostEntryInApp, openHostFile, revealHostPath, searchHostWorkspace } from './host.js'
@@ -74,13 +78,17 @@ function RemoteFilesPanel(props) {
   const [conflict, setConflict] = useState(null)
   const [transfer, setTransfer] = useState(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [jobs, setJobs] = useState([])
+  useEffect(() => historyOpen ? transferCenter.subscribe(setJobs) : undefined, [historyOpen])
   const [records, setRecords] = useState(transferStore.read)
   const [volatileHistory, setVolatileHistory] = useState(false)
   useEffect(() => transferStore.subscribe((rows, volatile) => { setRecords(rows); setVolatileHistory(volatile) }), [])
   const [discardTarget, setDiscardTarget] = useState(null)
   const uploadInputRef = useRef(null)
   const uploadIntent = useRef(null)
-  const resourceId = servers.find(row => row.id === server || row.name === server)?.id || server
+  const resource = servers.find(row => row.id === server || row.name === server)
+  const resourceId = resource?.id || server
+  const places = useFilePlaces({ localMode, navRoot, resourceId: localMode ? resourceId : resource?.id, server, dir })
   const target = { server: controlledServer ?? server, dir, session: localSession, resourceId }
   const currentTarget = useRef(target)
   currentTarget.current = target
@@ -247,6 +255,7 @@ function RemoteFilesPanel(props) {
   }, [])
 
   useEffect(() => {
+    let live = true
     if (localMode) {
       setServers([{ name: LOCAL_REF, id: LOCAL_REF, enabled: true }])
       setServer(LOCAL_REF)
@@ -254,12 +263,14 @@ function RemoteFilesPanel(props) {
     }
     api('/servers')
       .then((body) => {
+        if (!live) return
         const list = (body.servers || []).filter((entry) => entry.enabled !== false)
         setServers(list)
         // Never pick a server automatically: the header picker asks first.
       })
-      .catch((cause) => setError(messageOf(cause)))
-  }, [])
+      .catch((cause) => { if (live) setError(messageOf(cause)) })
+    return () => { live = false }
+  }, [localMode])
 
   // Workbench owns the resource selection; a change resets navigation so a
   // directory from the previous server never mixes with the new listing.
@@ -292,6 +303,7 @@ function RemoteFilesPanel(props) {
       const body = await filesPost('/sftp/list', { ref: name, path, ...(force ? { refresh: true } : {}) })
       if (seq !== loadSeqRef.current) return
       setEntries(sortEntries(body.result || []))
+      places.recordVisit(name, path)
     } catch (cause) {
       if (seq !== loadSeqRef.current) return
       setListingFailed(true)
@@ -300,9 +312,12 @@ function RemoteFilesPanel(props) {
     } finally {
       if (seq === loadSeqRef.current) setLoading(false)
     }
+  }, [localSession, resourceId])
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; loadSeqRef.current += 1 }
   }, [])
-  // A stale in-flight listing must not touch state after unmount either.
-  useEffect(() => () => { loadSeqRef.current += 1 }, [])
 
   useEffect(() => {
     if (!server) { setEntries([]); return }
@@ -371,6 +386,9 @@ function RemoteFilesPanel(props) {
     setDir(target)
     setNotice('')
   }
+  useEffect(() => {
+    if (props.terminalCwd?.path && server === controlledServer) navigate(props.terminalCwd.path)
+  }, [props.terminalCwd, server, controlledServer])
   const goBack = () => {
     if (backStack.length === 0) return
     setDir(backStack[backStack.length - 1])
@@ -456,9 +474,22 @@ function RemoteFilesPanel(props) {
     actions.openTab('sdh-file', { params: { server, path: entry.path, name: entry.name, type: entry.type } })
   }
 
-  const { pushRecord, removeRecord, clearRecords, beginTransfer, patchTransfer, endTransfer, cancelTransfer, transferProgress, resolveConflict, stageRequest, writeChunk, triggerUploadInput, discardPartial, onPickedFiles } = useUploadActions({ server, setTransfer, dir, setConflict, filesPost, t, uploadInputRef, busy, transfer, target, uploadIntent, setBusy, setError, setDiscardTarget, setNotice, entries, loadDir, currentTarget })
-  const { downloadFile } = createDownloadActions({ setBusy, setError, setNotice, beginTransfer, t, filesPost, server, patchTransfer, transferProgress, pushRecord, endTransfer, busy, transfer })
-  const { copyFileEntry } = createCopyAction({ server, busy, transfer, entries, dir, setBusy, setError, setNotice, beginTransfer, t, filesPost, stageRequest, patchTransfer, transferProgress, writeChunk, loadDir, pushRecord, endTransfer })
+  // Freeze the resource at dispatch; never refresh or toast on a different listing.
+  const isCurrent = () => mounted.current && Object.keys(target).every(key => currentTarget.current[key] === target[key])
+  const transferUI = {
+    setBusy, setError: value => { if (isCurrent()) setError(value) },
+    setNotice: value => { if (isCurrent()) setNotice(value) },
+    loadDir: (...args) => isCurrent() && loadDir(...args),
+    filesPost: (path, body, options) => {
+      if (localMode || !body?.ref) return filesPost(path, body, options)
+      if (!resource?.id || server !== target.server) throw new Error(t('workbench.targetChanged'))
+      const { id, host, port, username } = resource
+      return filesPost(path, { ...body, ref: id, expectedTarget: { id, host, port, username } }, options)
+    },
+  }
+  const { pushRecord, removeRecord, clearRecords, beginTransfer, patchTransfer, endTransfer, cancelTransfer, transferProgress, resolveConflict, stageRequest, writeChunk, triggerUploadInput, discardPartial, onPickedFiles } = useUploadActions({ ...transferUI, server, setTransfer, dir, setConflict, t, uploadInputRef, busy, transfer, target, uploadIntent, setDiscardTarget, entries, currentTarget })
+  const { downloadFile } = createDownloadActions({ ...transferUI, beginTransfer, t, server, patchTransfer, transferProgress, pushRecord, endTransfer, busy, transfer })
+  const { copyFileEntry } = createCopyAction({ ...transferUI, server, busy, transfer, entries, dir, beginTransfer, t, stageRequest, patchTransfer, transferProgress, writeChunk, pushRecord, endTransfer })
   const { submitRename, submitRenameOverwrite, confirmDelete, submitDialog } = createFileActions({ renameTarget, renameValue, setError, t, setRenameTarget, setBusy, filesPost, server, setNotice, loadDir, dir, setRenameOverwrite, renameOverwrite, deleteTarget, setDeleteTarget, dialog, lockRoot, withinRoot, setDialog, navigate })
   // ── row menu ────────────────────────────────────────────────────────
   /** Flash the inline notice line, then clear it. */
@@ -756,7 +787,8 @@ function RemoteFilesPanel(props) {
     })
   }
 
-  const { visibleEntries, renderListRow, renderGridTile } = createFileEntries({ showHidden, entries, navigate, openFile, getTriggerProps, menuTargetOf, renderRowMenu, thumbs, observeThumb })
+  const selection = useBatchSelection(entries, target, showHidden)
+  const { visibleEntries, renderListRow, renderGridTile } = createFileEntries({ selection, showHidden, entries, navigate, openFile, getTriggerProps, menuTargetOf, renderRowMenu, thumbs, observeThumb })
   const upRow = dir === navRoot ? null : h('div', {
     className: 'dsh-ssh-workbench-files-row', role: 'button', tabIndex: 0, title: t('files.up'),
     onClick: goUp,
@@ -1131,7 +1163,7 @@ function RemoteFilesPanel(props) {
     : null
 
   const { renameCard, renameOverwriteCard, deleteCard, newFolderModal } = renderFileDialogs({ renameTarget, t, busy, setRenameTarget, submitRename, error, renameValue, setRenameValue, renameOverwrite, setRenameOverwrite, submitRenameOverwrite, changeDetails, entries, deleteTarget, setDeleteTarget, confirmDelete, dialog, setDialog, submitDialog })
-  const { historyPanel } = renderTransferHistory({ historyOpen, t, records, clearRecords, setHistoryOpen, volatileHistory, server, setNotice, triggerUploadInput, busy, transfer, setDiscardTarget, removeRecord })
+  const { historyPanel } = renderTransferHistory({ historyOpen, jobs, t, records, clearRecords, setHistoryOpen, volatileHistory, server, setNotice, triggerUploadInput, busy, transfer, setDiscardTarget, removeRecord })
   // Portal the row confirmation out of the column so the list never
   // reflows while it is visible.
   const filesToastNode = toast && Toast
@@ -1226,17 +1258,27 @@ function RemoteFilesPanel(props) {
       localChrome
         ? null
         : tool(t('files.newFolder'), iconFolderPlus(), () => setDialog({ value: '' }), !server || transfer != null),
+      !localChrome ? tool(t('files.batch'), batchIcon(), () => {
+        setHistoryOpen(false); setSearchOpen(false); setQuery('')
+        selection.setPicked(selection.picked ? null : new Set())
+      }, !server || !!busy || loading || listingFailed, { 'aria-pressed': !!selection.picked }) : null,
+      places.button(t),
+      props.onTerminalCd ? tool(t('workbench.terminalCd'), icon(15, [h('path', { d: 'M4 5l7 7-7 7M13 19h7' })]), () => props.onTerminalCd(dir, server), !server || loading || listingFailed) : null,
       tool(showHidden ? t('files.hideHidden') : t('files.showHidden'), iconEye(showHidden), toggleHidden, !server, { 'aria-pressed': showHidden }),
       tool(t('files.refresh'), RefreshIcon ? h(RefreshIcon, { size: 15 }) : refreshingIcon(), () => loadDir(server, dir, true), !server),
       searchToggle,
       localChrome
         ? null
-        : tool(t('files.history'), iconHistory(), () => setHistoryOpen((value) => !value), !server),
+        : tool(t('files.history'), iconHistory(), () => setHistoryOpen((value) => !value), false),
       viewSwitch,
       hideServerPicker ? null : picker,
       appsControl,
     ),
     searchBar,
+    selection.picked && !historyOpen && !searchOpen && !loading ? h(BatchControls, {
+      key: selection.scope, selection, visibleEntries, target, currentTarget, busy: !!busy || !!transfer, t, ...transferUI,
+      beginTransfer, patchTransfer, endTransfer, pushRecord, onClose: () => selection.setPicked(null),
+    }) : null,
     error ? h('div', { role: 'alert', style: { padding: '6px 10px 0', color: 'var(--dsw-alias-state-error-primary)', fontSize: 12, lineHeight: '18px', wordBreak: 'break-all' } }, error) : null,
     error && listingFailed && props.resourceHeader && !busy && !transfer
       ? h(UiButton, { size: 'sm', variant: 'outline', style: { alignSelf: 'flex-start', margin: '4px 10px' }, disabled: loading, onClick: () => loadDir(server, dir, true) }, t('panel.retry'))
@@ -1245,6 +1287,7 @@ function RemoteFilesPanel(props) {
     filesToastNode,
     transferBar,
     conflictCard,
+    places.dialog(t, path => { setHistoryOpen(false); setSearchOpen(false); setQuery(''); navigate(path) }, loading || !!busy, listingFailed),
     discardTarget ? h(Modal, { name: 'discard-part', open: true, width: 420, title: t('files.discardPart'), closeLabel: t('common.close'),
       onClose: () => setDiscardTarget(null), footer: h(React.Fragment, null,
         h(UiButton, { variant: 'outline', onClick: () => setDiscardTarget(null) }, t('files.cancel')),
@@ -1254,33 +1297,15 @@ function RemoteFilesPanel(props) {
     renameOverwriteCard,
     deleteCard,
     newFolderModal,
-    !server
-      ? h('div', { className: 'dsh-ssh-workbench-files-status' },
-          h('p', null, servers.length === 0 ? t('files.noServers') : t('files.pickServerHint')),
-        )
-      : historyOpen
-        ? historyPanel
+    historyOpen
+      ? historyPanel
+      : !server
+        ? h('div', { className: 'dsh-ssh-workbench-files-status' },
+            h('p', null, servers.length === 0 ? t('files.noServers') : t('files.pickServerHint')),
+          )
         : searchView
           ? h('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 0 8px', scrollbarGutter: 'stable' } }, searchView)
-          : viewMode === 'grid'
-            ? h('div', { ref: thumbGridRef, className: 'dsh-ssh-workbench-files-grid', 'data-sdh-files-layout': 'grid', style: { flex: 1, minHeight: 0, overflowY: 'auto', scrollbarGutter: 'stable' } },
-                upTile,
-                loading
-                  ? h('div', { className: 'dsh-ssh-workbench-empty', style: { gridColumn: '1 / -1' } }, t('files.loading'))
-                  : visibleEntries.length === 0
-                    ? h('div', { className: 'dsh-ssh-workbench-empty', style: { gridColumn: '1 / -1' } }, t('files.empty'))
-                    : visibleEntries.map(renderGridTile),
-              )
-            : h('div', { 'data-sdh-files-layout': 'list', style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px 0 8px 8px', scrollbarGutter: 'stable' } },
-                h('div', { style: { display: 'flex', flexDirection: 'column' } },
-                  upRow,
-                  loading
-                    ? h('div', { className: 'dsh-ssh-workbench-empty' }, t('files.loading'))
-                    : visibleEntries.length === 0
-                      ? h('div', { className: 'dsh-ssh-workbench-empty' }, t('files.empty'))
-                      : visibleEntries.map(renderListRow),
-                ),
-              ),
+          : h(FileViewport, { key: JSON.stringify([server, dir, viewMode]), viewMode, visibleEntries, renderListRow, renderGridTile, upRow, upTile, thumbGridRef, loading, t }),
   )
 }
 

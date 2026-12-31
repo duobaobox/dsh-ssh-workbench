@@ -82,7 +82,7 @@ function WorkbenchTerminal(props) {
       }
     }
     const postInput = (data) => {
-      if (disposed || typeof data !== 'string' || data.length === 0) return
+      if (disposed || exited || typeof data !== 'string' || data.length === 0) return
       inputQueue.push(data)
       void flushInput()
     }
@@ -101,8 +101,13 @@ function WorkbenchTerminal(props) {
       }
     }
     const markExited = () => {
+      if (exited) return
       exited = true
+      inputQueue = []
       pausePolling()
+      if (props.link) props.link.insert = null
+      props.onExit?.()
+      workbenchCloseSession(props.sessionId)
       try { term.write(`\r\n\x1b[2m[${t('workbench.terminalExited')}]\x1b[0m\r\n`) } catch { /* disposed */ }
     }
     const pollOnce = async () => {
@@ -125,7 +130,7 @@ function WorkbenchTerminal(props) {
       } catch (cause) {
         pollAbort = null
         if (disposed || exited) return
-        if (cause && (cause.name === 'AbortError' || cause.name === 'TimeoutError')) return
+        if (controller?.signal.aborted) return
         if (!activeRef.current) return
         const message = messageOf(cause)
         if (/terminal session not found|no such (terminal )?session|session (is )?(closed|missing)/i.test(message)) {
@@ -173,6 +178,19 @@ function WorkbenchTerminal(props) {
         // value once here even if the theme effect already ran (L4).
         try { term.options.theme = darkRef.current ? WORKBENCH_DARK_TERM_THEME : WORKBENCH_LIGHT_TERM_THEME } catch { /* disposed */ }
         term.onData(postInput)
+        if (props.link) {
+          props.link.insert = (command) => {
+            if (disposed || exited || !activeRef.current || term.buffer?.active?.type === 'alternate') return false
+            postInput(command)
+            term.focus()
+            return true
+          }
+          // xterm handles partial escape sequences across poll boundaries.
+          term.parser?.registerOscHandler?.(7, (data) => {
+            if (!disposed && !exited && activeRef.current) props.onDirectory?.(data)
+            return true
+          })
+        }
         const sendResize = () => {
           // Hidden tabs report a 0×0 box; resizing the PTY to it would
           // garble the remote shell. The active tab always sends its size.
@@ -226,6 +244,7 @@ function WorkbenchTerminal(props) {
     })()
     return () => {
       disposed = true
+      if (props.link) props.link.insert = null
       pausePolling()
       if (resizeFrame) {
         if (resizeFrameIsRaf) window.cancelAnimationFrame(resizeFrame)

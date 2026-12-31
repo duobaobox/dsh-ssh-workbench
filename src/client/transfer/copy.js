@@ -15,12 +15,13 @@ function createCopyAction({ server, busy, transfer, entries, dir, setBusy, setEr
     setBusy('copy')
     setError('')
     setNotice('')
-    beginTransfer({ kind: 'copy', label: t('files.copying', { name: entry.name }), totalBytes: entry.size, cancel: () => controller.abort() })
+    beginTransfer({ kind: 'copy', destination: `${server} · ${targetPath}`, label: t('files.copying', { name: entry.name }), totalBytes: entry.size, cancel: () => controller.abort() })
     let readSession = ''
     let writeSession = ''
     let copied = 0
     let stage = null
     let publishing = false
+    let failure, checkpoint, completed = false
     try {
       const openedRead = await filesPost('/sftp/open-read', { ref: server, path: entry.path })
       readSession = openedRead.result.session
@@ -55,20 +56,23 @@ function createCopyAction({ server, busy, transfer, entries, dir, setBusy, setEr
       const result = await stageRequest('commit', { stage, copy: true })
       if (!result.committed) throw new Error(t('files.stageChanged'))
       stage = null
+      completed = true
       setNotice(t('files.transferStatusCompleted'))
       await loadDir(server, dir)
     } catch (cause) {
       if (controller.signal.aborted && !publishing) setNotice(t('files.transferStatusCancelled'))
-      else setError(t('files.copyFailed', { msg: messageOf(cause) }) + (stage && publishing ? ' ' + t('files.stagePreserved', { path: stage.partPath }) : ''))
-      if (stage && publishing) {
-        const checkpoint = await stageRequest('checkpoint', { stage }).catch(() => null)
-        if (checkpoint) pushRecord({ direction: 'copy', name: copyName, kind: 'file', source: entry.path, destination: targetPath,
-          stage: checkpoint, status: 'failed', bytes: copied, totalBytes: stage.size, startedAt, error: messageOf(cause) })
+      else {
+        failure = messageOf(cause)
+        setError(t('files.copyFailed', { msg: failure }) + (stage && publishing ? ' ' + t('files.stagePreserved', { path: stage.partPath }) : ''))
       }
+      if (stage && publishing) checkpoint = await stageRequest('checkpoint', { stage }).catch(() => null)
     } finally {
       if (writeSession) { try { await filesPost('/sftp/close-write', { session: writeSession, abort: true }) } catch { /* closed */ } }
       if (readSession) { try { await filesPost('/sftp/close-read', { session: readSession }) } catch { /* closed */ } }
       if (stage && !publishing) await stageRequest('discard', { stage }).catch(() => {})
+      pushRecord({ direction: 'copy', name: copyName, kind: 'file', source: entry.path, destination: targetPath,
+        stage: checkpoint, status: completed ? 'completed' : failure ? 'failed' : 'cancelled', bytes: copied,
+        averageSpeed: copied / Math.max(1, (Date.now() - startedAt) / 1000), totalBytes: stage?.size ?? entry.size, startedAt, error: failure })
       setBusy('')
       endTransfer()
     }

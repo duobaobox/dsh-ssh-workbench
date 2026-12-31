@@ -9,11 +9,19 @@ import { WorkbenchTabArtwork } from '../inventory/guide.js'
 import { ServersManager } from '../inventory/ServersManager.js'
 import { RemoteFilesPanel } from '../files/RemoteFilesPanel.js'
 import { RemoteFileViewer } from '../files/preview.js'
+import { resolveTerminalTarget, terminalDirectoryCommand, terminalOpenPayload, terminalOscDirectory } from './terminalLink.js'
 
 function WorkbenchPage(props) {
   const t = props.t ?? ((key) => key)
   ensurePanelStyle()
   const [tabs, setTabs] = useState([])
+  const [links, setLinks] = useState({})
+  const updateLink = (id, change) => setLinks((current) => {
+    const previous = current[id]
+    if (!previous || previous.exited) return current
+    const next = change(previous)
+    return previous === next ? current : { ...current, [id]: next }
+  })
   const [activeId, setActiveId] = useState('')
   const [servers, setServers] = useState([])
   const [menuOpen, setMenuOpen] = useState(false)
@@ -193,7 +201,7 @@ function WorkbenchPage(props) {
     setError('')
     setFailedOpen(null)
     setMenuOpen(false)
-    if (kind === 'remote') server = availableResource(servers, server) || server
+    if (kind === 'remote' && !server?.id) server = availableResource(servers, server) || server
     const label = kind === 'remote' && server ? server.name : ''
     const seq = openSeqRef.current += 1
     // The route only answers once the SSH handshake finished, so a dead
@@ -218,15 +226,23 @@ function WorkbenchPage(props) {
       }, WORKBENCH_OPEN_TIMEOUT_MS)
     })
     try {
-      const request = post('/terminal/open', kind === 'remote'
-        ? { kind: 'remote', ref: server.id || server.name, cols: 100, rows: 28 }
-        : { kind: 'local', cols: 100, rows: 28 })
+      const request = (async () => {
+        if (kind === 'remote') {
+          const latest = await api('/servers')
+          if (timedOut || !mountedRef.current) return null
+          const target = resolveTerminalTarget(latest.servers || [], server)
+          if (!target) throw Object.assign(new Error(), { code: 'TARGET_CHANGED' })
+          server = target
+        }
+        return post('/terminal/open', terminalOpenPayload(kind, server))
+      })()
       request.then((late) => {
         const lateResult = (late && late.result) || {}
         const lateSession = typeof lateResult.session === 'string' ? lateResult.session : ''
         if (timedOut && lateSession) workbenchCloseSession(lateSession)
       }, () => {})
       const body = await Promise.race([request, deadline])
+      if (!body) return
       const result = body.result || {}
       const session = typeof result.session === 'string' ? result.session : ''
       if (!session) throw new Error(t('workbench.errTerminalsUnavailable'))
@@ -238,12 +254,21 @@ function WorkbenchPage(props) {
         id: session,
         kind,
         title: kind === 'local' ? t('workbench.local') : server.name,
-        server: kind === 'remote' ? (server.id || server.name) : null,
+        server: kind === 'remote' ? server.id : null,
+        target: kind === 'remote' ? server : null,
+        windows: kind === 'remote' ? (server.facts?.dialect ?? server.dialect ?? server.platform) === 'windows' : /^[A-Za-z]:[\\/]/.test(result.cwd || localRoot),
+        root: kind === 'local' ? result.cwd || localRoot : undefined,
+        link: { insert: null },
       }
+      setLinks((current) => ({ ...current, [session]: { follow: false, cwd: null } }))
       setTabs((current) => (current.some((entry) => entry.id === tab.id) ? current : [...current, tab]))
       setActiveId(tab.id)
     } catch (cause) {
       if (!mountedRef.current || seq !== openSeqRef.current) return
+      if (cause?.code === 'TARGET_CHANGED') {
+        setError(t('workbench.targetChanged'))
+        return
+      }
       setFailedOpen({ kind, server })
       if (cause && cause.code === 'WORKBENCH_OPEN_TIMEOUT') {
         setError(t('workbench.errConnectTimeout', {
@@ -285,7 +310,7 @@ function WorkbenchPage(props) {
     const serverName = typeof request.server === 'string' ? request.server : ''
     if (!serverName) return
     const selected = availableResource(servers, { name: serverName })
-    const existing = tabsRef.current.find((tab) => tab.kind === 'remote' && (tab.server === serverName || tab.server === selected?.id))
+    const existing = tabsRef.current.find((tab) => tab.kind === 'remote' && !links[tab.id]?.exited && tab.server === selected?.id)
     if (existing) {
       setActiveId(existing.id)
       return
@@ -300,6 +325,11 @@ function WorkbenchPage(props) {
     const index = current.findIndex((entry) => entry.id === tab.id)
     const next = index >= 0 ? (current[index + 1] || current[index - 1] || null) : null
     setTabs((list) => list.filter((entry) => entry.id !== tab.id))
+    setLinks((state) => {
+      const next = { ...state }
+      delete next[tab.id]
+      return next
+    })
     if (next) setActiveId(next.id)
     else setActiveId((value) => (value === tab.id ? '' : value))
     try { await post('/terminal/close', { session: tab.id }) } catch { workbenchBeaconClose(tab.id) }
@@ -385,6 +415,27 @@ function WorkbenchPage(props) {
   }, [])
 
   const activeTab = tabs.find((tab) => tab.id === activeId) || tabs[0] || null
+  const activeLink = links[activeId]
+  const terminalProps = activeLink && !activeLink.exited ? {
+    terminalCwd: activeLink.follow ? activeLink.cwd : undefined,
+    onTerminalCd: (dir, server) => {
+      const command = terminalDirectoryCommand(dir, activeTab.windows)
+      if (!command || server !== (activeTab.server || LOCAL_REF) || !activeTab.link.insert?.(command)) {
+        setError(t('workbench.cdUnavailable'))
+      } else {
+        setError('')
+      }
+    },
+  } : {}
+  const reportDirectory = (tab, data) => {
+    const path = terminalOscDirectory(data, {
+      root: tab.root, windows: tab.windows,
+      hosts: tab.target ? [tab.target.host, tab.target.facts?.hostname || tab.target.hostname] : ['localhost'],
+    })
+    if (path) updateLink(tab.id, (state) => state.cwd?.path === path ? state : {
+      ...state, cwd: { session: tab.id, path },
+    })
+  }
   const activeRemoteRef = activeTab && activeTab.kind === 'remote' && activeTab.server ? activeTab.server : ''
   const activeRemoteHomeInfo = activeRemoteRef ? remoteHomes[activeRemoteRef] : undefined
   const activeRemoteHome = activeRemoteHomeInfo && activeRemoteHomeInfo.home ? activeRemoteHomeInfo.home : ''
@@ -537,18 +588,35 @@ function WorkbenchPage(props) {
     error ? h('div', { role: 'alert', style: { padding: '6px 12px 0', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4, color: 'var(--dsw-alias-state-error-primary)', fontSize: 'var(--dsh-content-font-size-secondary)' } },
       h('span', { style: { overflowWrap: 'anywhere' } }, failedResource ? `${failedResource.name} · ${error}` : error),
       failedOpen && (failedOpen.kind === 'local' || failedResource)
-        ? h(UiButton, { size: 'sm', variant: 'outline', onClick: () => openTab(failedOpen.kind, failedResource) }, t('panel.retry'))
+        ? h(UiButton, { size: 'sm', variant: 'outline', onClick: () => openTab(failedOpen.kind, failedOpen.server) }, t('panel.retry'))
         : null,
       failedResource ? h(UiButton, { size: 'sm', variant: 'outline', onClick: () => setRepairTarget(failedResource) }, t('settings.edit')) : null,
     ) : null,
     h('div', { ref: splitRef, style: { flex: 1, minHeight: 0, display: 'flex' } },
       h('div', { style: { width: filesCollapsed ? '100%' : `${ratio * 100}%`, minWidth: 0, display: 'flex', flexDirection: 'column' } },
+        activeLink ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px', fontSize: 'var(--dsh-content-font-size-secondary)' } },
+          activeLink.exited ? [
+            h('span', { key: 'status', role: 'status' }, t('workbench.terminalExited')),
+            h(UiButton, { key: 'retry', size: 'sm', variant: 'outline', disabled: !!opening,
+              onClick: () => openTab(activeTab.kind, activeTab.target),
+            }, t('workbench.reconnect')),
+          ] : h('label', { title: t('workbench.followHint'), style: { display: 'flex', gap: 4, alignItems: 'center' } },
+            h('input', { type: 'checkbox', checked: activeLink.follow, onChange: () => {
+              updateLink(activeId, (state) => ({ ...state, follow: !state.follow }))
+            } }), t('workbench.followCwd'),
+          ),
+        ) : null,
         tabs.length === 0
           ? h('div', { className: 'dsh-ssh-workbench-empty', style: { flex: 1 } }, t('workbench.empty'))
           : tabs.map((tab) => h('div', {
               key: tab.id,
               style: { flex: 1, minHeight: 0, display: tab.id === activeId ? 'flex' : 'none', flexDirection: 'column' },
-            }, h(WorkbenchTerminal, { t, sessionId: tab.id, active: tab.id === activeId, dark: termTheme !== 'light', suspendResize: props.suspendResize === true }))),
+            }, h(WorkbenchTerminal, {
+              t, sessionId: tab.id, active: tab.id === activeId, dark: termTheme !== 'light',
+              suspendResize: props.suspendResize === true, link: tab.link,
+              onDirectory: (data) => reportDirectory(tab, data),
+              onExit: () => updateLink(tab.id, () => ({ exited: true })),
+            }))),
       ),
       filesCollapsed ? null : h('div', {
         role: 'separator',
@@ -571,6 +639,7 @@ function WorkbenchPage(props) {
                 useContextMenu: props.useContextMenu,
                 renderFactorySlot: props.renderFactorySlot,
                 controlledServer: activeTab.server,
+                ...terminalProps,
                 hideServerPicker: true,
                 initialPath: activeRemoteHome || '/',
                 rootPath: '/',
@@ -584,6 +653,7 @@ function WorkbenchPage(props) {
                   renderFactorySlot: props.renderFactorySlot,
                   localMode: true,
                   controlledServer: LOCAL_REF,
+                  ...terminalProps,
                   initialPath: localRoot,
                   rootPath: localRoot,
                   rootLabel: localRoot,

@@ -29,7 +29,7 @@ try {
   const marker = 'return module.exports'
   if (source.split(marker).length !== 2) throw new Error('Client factory export changed')
   writeFileSync(join(dir, 'client.js'), source.replace(marker,
-    'Object.assign(exports, { RemoteFilesPanel, SshGuideEntry }); return module.exports'))
+    'Object.assign(exports, { RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTerminal, createDownloadActions, filesTransferPercent }); return module.exports'))
   copyFileSync(join(here, 'scenarios.js'), join(dir, 'scenarios.js'))
   const page = join(dir, 'index.html')
   writeFileSync(page, `<!doctype html><meta charset="utf-8">
