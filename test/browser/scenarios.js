@@ -24,6 +24,9 @@ window.fetch = async (url, options) => {
     return result({ data: 'sample', cursor: polls.length })
   }
   switch (route) {
+    case 'known-hosts': case 'prefs': return Response.json({})
+    case 'state': return Response.json({ servers: [{ id: 'demo', name: '192.0.2.9', host: '192.0.2.9', port: 22, username: 'private-user', hostname: 'internal-name', authType: 'password', credentialConfigured: true }] })
+    case 'server/credential/reveal': return Response.json({ password: 'fixture' })
     case 'terminal/input': case 'terminal/close': case 'terminal/resize': return result({})
     case 'sftp/remove': return result({ removed: true })
     case 'sftp/mkdir': return result({ path: data.path })
@@ -82,7 +85,7 @@ async function stressDownload(createDownloadActions, filesTransferPercent) {
   return `258 MiB streaming (${positions.size} writes, peak ${peak})`
 }
 
-async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTerminal, createDownloadActions, filesTransferPercent }) {
+async function run({ ServersManager, RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTerminal, createDownloadActions, filesTransferPercent }) {
   const h = React.createElement
   const root = ReactDOM.createRoot(document.querySelector('main'))
   let opened
@@ -261,9 +264,53 @@ async function run({ RemoteFilesPanel, SshGuideEntry, WorkbenchPage, WorkbenchTe
   check(document.querySelectorAll('.dsh-ssh-workbench-wb-term').length === 2, 'lost terminal history')
   check(!requests.some(r => r.route === 'terminal/input' && r.session === 'pty2'), 'replayed input')
   check(requests.filter(r => r.route === 'terminal/open').every(r => r.expectedTarget?.host === 'one.test'), 'unbound target')
+  root.render(h(React.Fragment, null, h(ServersManager, { mode: 'settings' }), h(ServersManager, {})))
+  const cards = () => [...document.querySelectorAll('[data-sdh-server-card]')]
+  const password = () => document.querySelector('input[aria-label="panel.password"]')
+  const eye = () => password().parentElement.querySelector('button')
+  await until(() => cards().length === 2, 'resource cards')
+  named(document, 'settings.edit').click()
+  await until(password, 'persistent password input')
+  check(password().type === 'password' && !password().value && !requests.some(r => r.route.endsWith('/reveal')), 'unrequested password')
+  eye().click()
+  await until(() => password().type === 'text' && password().value === 'fixture', 'reveal saved password')
+  eye().click()
+  await until(() => password().type === 'password' && !password().value, 'clear revealed password')
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(password(), 'changed')
+  password().dispatchEvent(new Event('input', { bubbles: true }))
+  await until(() => named(document, 'settings.passwordKeep'), 'replace password')
+  eye().click()
+  await until(() => password().type === 'text' && password().value === 'changed', 'reveal replacement')
+  named(document, 'settings.passwordKeep').click()
+  await until(() => !password().value && password().type === 'password', 'restore saved password')
+  named(document, 'panel.cancel').click()
+  await until(() => cards().length === 2, 'close resource form')
+  named(document, 'panel.add').click()
+  await until(password, 'add resource')
+  const resourceForm = password().closest('[role=form]')
+  for (const width of [320, 620]) {
+    resourceForm.style.width = width + 'px'
+    const row = password().closest('[role=form] > div:nth-child(4)')
+    check(row && row.children.length === 2 && (row.children[0].offsetTop === row.children[1].offsetTop) === (width === 620), 'responsive resource form')
+    check(resourceForm.scrollWidth <= resourceForm.clientWidth + 1, 'resource form overflow')
+  }
+  check(password().type === 'password' && !password().value, 'new form leaked credential')
+  named(document, 'panel.cancel').click()
+  await until(() => !password(), 'close add form')
+  document.querySelector('[data-sdh-settings-tab=settings]').click()
+  const togglePrivacy = () => document.querySelector('[data-sdh-switch=hideAddress]')
+  await until(togglePrivacy, 'privacy switch')
+  togglePrivacy().click()
+  await until(() => cards().length === 1 && !cards()[0].outerHTML.includes('192.0.2.9'), 'sidebar privacy')
+  document.querySelector('[data-sdh-settings-tab=servers]').click()
+  await until(() => cards().length === 2 && cards().every(c => !/192.0.2.9|internal-name|private-user/.test(c.outerHTML)), 'settings privacy')
+  document.querySelector('[data-sdh-settings-tab=settings]').click()
+  await until(togglePrivacy, 'privacy off switch')
+  togglePrivacy().click()
+  await until(() => cards()[0].textContent.includes('private-user@192.0.2.9:22'), 'restore address')
   root.unmount()
   const summary = await stressDownload(createDownloadActions, filesTransferPercent)
-  if (!errors.length) report.textContent = `PASS: guide, isolated pickers, separate folder upload, 375/300px history, stale targets, upload, favorites, batch review, detached cancellation, 10000 entries (${peak} list/${grid} grid mounted), 6 terminals, OSC 7 follow, fresh reconnect, ${summary}`
+  if (!errors.length) report.textContent = `PASS: password reveal/replace/reset, card privacy, guide, isolated pickers, separate folder upload, 375/300px history, stale targets, upload, favorites, batch review, detached cancellation, 10000 entries (${peak} list/${grid} grid mounted), 6 terminals, OSC 7 follow, fresh reconnect, ${summary}`
 }
 
 window.__ModuleLoader__ = {

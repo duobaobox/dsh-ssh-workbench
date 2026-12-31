@@ -392,7 +392,7 @@ test('resource categories, plaintext password view and the settings tab are wire
   assert.match(openEdit, /setEditing/)
   assert.doesNotMatch(openEdit, /credential\/reveal/)
   assert.equal(bundleSource.split("post('/server/credential/reveal'").length - 1, 1)
-  assert.match(bundleSource, /onClick: revealSavedPassword/)
+  assert.ok(bundleSource.includes('onClick: saved ? revealSavedPassword'))
   assert.match(bundleSource, /setRevealedPassword\(body\.password\)/)
   assert.doesNotMatch(bundleSource, /password: body\.password/)
   assert.match(bundleSource, /if \(passwordRequestSeq\.current !== requestSeq\) return/)
@@ -401,8 +401,8 @@ test('resource categories, plaintext password view and the settings tab are wire
   assert.match(bundleSource, /const \[showPassword, setShowPassword\] = useState\(false\)/)
   assert.match(bundleSource, /setShowPassword\(false\)/)
   assert.doesNotMatch(bundleSource, /setShowPassword\(true\)/)
-  assert.match(bundleSource, /type: showPassword \? 'text' : 'password'/)
-  assert.match(bundleSource, /onClick: \(\) => setShowPassword\(\(value\) => !value\)/)
+  assert.ok(bundleSource.includes("type: visible ? 'text' : 'password'"))
+  assert.ok(bundleSource.includes('setShowPassword((value) => !value)'))
   assert.match(bundleSource, /settings\.passwordLoadFailed/)
   // Categories are managed in one dialog: create, rename, remove and reorder.
   assert.match(bundleSource, /'settings\.manageCategories': '管理分类'/)
@@ -966,7 +966,7 @@ test('v2 workbench surfaces: task handoff, direct file entry, explicit credentia
   assert.ok(editStart >= 0 && editEnd > editStart)
   const editFlow = bundleSource.slice(editStart, editEnd)
   assert.doesNotMatch(editFlow, /credential\/reveal/)
-  assert.match(bundleSource, /revealedPassword === null \? 'settings\.passwordView' : 'settings\.passwordHide'/)
+  assert.ok(bundleSource.includes("value: saved ? revealedPassword ?? '' : form.password"))
   assert.match(bundleSource, /passwordRequestSeq\.current !== requestSeq/)
   // Details are recorded locally by default; metadata-only is an explicit privacy opt-out.
   assert.match(bundleSource, /'workbench\.logTitle': '不记录执行明细'/)
@@ -988,11 +988,7 @@ test('editing an existing resource expands below its own card, while adding stay
 })
 
 test('resource form uses balanced rows, inline credentials and closes through explicit actions', () => {
-  assert.match(bundleSource, /const formRowStyle = \(columns\) => isSettings/)
-  assert.ok(bundleSource.includes("formRowStyle('minmax(0, 1fr) minmax(0, 1fr)')"))
-  assert.ok(bundleSource.includes("formRowStyle('minmax(88px, 0.32fr) minmax(0, 1fr) minmax(0, 1fr)')"))
-  assert.ok(bundleSource.includes("formRowStyle('minmax(150px, 0.42fr) minmax(0, 1.58fr)')"))
-  assert.ok(bundleSource.includes("formRowStyle('minmax(0, 1fr) minmax(140px, 0.42fr)')"))
+  assert.ok(bundleSource.includes('repeat(auto-fit, minmax(min(100%, 220px), 1fr))'))
   assert.match(bundleSource, /const credentialControl = form\.authType === 'password'/)
   assert.match(bundleSource, /fieldLabel\(form\.authType === 'password' \? 'panel\.password' : 'panel\.keyPath'\), credentialControl/)
   assert.match(bundleSource, /autoFocus: extra\.autoFocus === true/)

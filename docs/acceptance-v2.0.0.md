@@ -1,10 +1,10 @@
-# SSH Workbench 2.2.1 交付与验收说明
+# SSH Workbench 2.2.2 交付与验收说明
 
-日期：2026-12-31 ｜ 本轮基线：v2.0.11（`0ff763b`）｜ 交付：`dist/dsh-ssh-workbench-2.2.1.tgz`
+日期：2026-12-31 ｜ 本轮基线：v2.0.11（`0ff763b`）｜ 交付：`dist/dsh-ssh-workbench-2.2.2.tgz`
 
 ## 一、交付范围
 
-本轮在既有交付基础上完成 2.0.12 可靠性修复、2.1.0 模块化工程和 2.2.1 文件与终端改进。未连接生产资源或修改用户偏好。
+本轮在既有交付基础上完成 2.0.12 可靠性修复、2.1.0 模块化工程和 2.2.2 文件、终端、资源表单和隐私改进。未连接生产资源或修改用户偏好。
 
 - **传输记录**：同一窗口内可查看、取消其他面板发起的上传、下载、复制和批量任务。关闭文件面板不终止传输；遇到无人确认的冲突则停止，不默认覆盖。刷新窗口不能保留运行中的浏览器文件句柄；有检查点的单文件上传可重新选原文件续传。
 - **上传与多选**：普通模式点「上传」箭头，选择「上传文件」或「上传文件夹」，目标是当前目录。上传文件夹保留层级，不包含空目录。点「多选」后隐藏上传入口，只对已选项目下载 ZIP、复制、移动或删除。退出多选即可再次上传。确认前核对资源及路径，传输记录可展开逐项结果。
@@ -35,7 +35,7 @@
 - `npm run build:check` 和 `npm run test:browser`：隔离 Chrome 通过双面板目标隔离、卸载后取消、收藏、多选、批量确认、OSC 7 与退出重连；模拟万项目录在 600×500 面板首屏挂载 17 行或 35 图块。六个真实 xterm 实例仅活动页轮询。模拟 258 MiB 流式下载写入 129 块，峰值 4 块并发；这些数据不是网络吞吐量或真实磁盘速度。
 - `npm run test:ssh`：`SSH INTEGRATION OK`。
 - `npm run test:ssh:sftp`：`SFTP INTEGRATION OK`。
-- `npm pack --ignore-scripts --pack-destination dist`：生成 `dist/dsh-ssh-workbench-2.2.1.tgz`，**112 个文件**；未包含安装脚本、`binding.gyp` 或 `.node`，保留 `dependencies` 为空的自包含约束。因本机用户 npm 缓存目录权限异常，打包和离线安装使用隔离临时缓存完成。
+- `npm pack --ignore-scripts --pack-destination dist`：生成 `dist/dsh-ssh-workbench-2.2.2.tgz`，**112 个文件**；未包含安装脚本、`binding.gyp` 或 `.node`，保留 `dependencies` 为空的自包含约束。因本机用户 npm 缓存目录权限异常，打包和离线安装使用隔离临时缓存完成。
 - 临时目录执行 `npm install --offline --ignore-scripts --legacy-peer-deps`：**added 1 package**，成功从发布包安装。
 - POSIX 后台启动器本地烟测：命令退出码为 7 时，`.status` 文件写入 `exit 7`。
 

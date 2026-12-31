@@ -1,4 +1,9 @@
 const en = {
+  'panel.privateError': 'Connection details hidden',
+  'panel.autoShell': 'Use default shell',
+  'panel.privateResource': 'Resource',
+  'workbench.hideAddress': 'Hide resource addresses',
+  'workbench.hideAddressHint': 'Hide account, host, port and notes on resource cards in this browser. IP names become numbered aliases. Editors, trust prompts and terminals still show real details.',
   'files.batch': 'Select items',
   'files.uploadMenu': 'Upload',
   'files.folderUnsupported': 'Folder paths are unavailable. Use a browser with directory selection support.',

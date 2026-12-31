@@ -12,11 +12,13 @@ import { createActivityRows } from '../activity/rows.js'
 import { styles } from '../ui/styles.js'
 import { TaskHistoryPanel } from '../tasks/TaskHistoryPanel.js'
 import { SidebarSettingsForm } from '../settings/SidebarSettingsForm.js'
+import { privateName, useAddressPrivacy } from '../state/addressPrivacy.js'
 import { ResourceFiles, availableResource } from './ResourceFiles.js'
 
 function ServersManager(props) {
   const t = props.t ?? ((key) => key)
   const isSettings = props.mode === 'settings'
+  const [hideAddress] = useAddressPrivacy()
   ensurePanelStyle()
   // The settings section is user-driven (no polling); the sidebar polls.
   const { servers, knownHosts, loading, error, reload, categories, tabs: categoryTabOrder } = useServers(isSettings || props.repairTarget ? 0 : 5000)
@@ -584,8 +586,8 @@ function ServersManager(props) {
     }
   }
 
-  const inputClass = isSettings ? 'dsh-ssh-workbench-input' : 'dsh-ssh-workbench-input dsh-ssh-workbench-input-compact'
-  const inputBase = isSettings ? { height: 34 } : { height: 28 }
+  const inputClass = 'dsh-ssh-workbench-input dsh-ssh-workbench-input-compact'
+  const inputBase = { height: isSettings ? 32 : 28, minWidth: 0, width: '100%', boxSizing: 'border-box' }
   const fieldLabel = (key) => h('span', { style: panelUi.fieldLabel }, t(key))
   const inputFor = (key, extra = {}) => h('input', {
     className: inputClass,
@@ -717,15 +719,15 @@ function ServersManager(props) {
     return chars.length > 10 ? chars.slice(0, 10).join('') + '…' : chars.join('')
   }
   const hostnameOf = (server) => String(server?.hostname ?? server?.facts?.hostname ?? '').trim()
-  const renderServerCard = (server, address, test, isKnown, output, settingsMode) => h('div', {
+  const renderServerCard = (server, address, test, isKnown, output, settingsMode, displayName) => h('div', {
     key: server.id,
     className: 'dsh-ssh-workbench-card-row',
-    'data-sdh-server-card': server.name,
+    'data-sdh-server-card': displayName,
   },
     h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 } },
       h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, minWidth: 0 } },
-        h('span', { title: server.name, style: { fontSize: settingsMode ? 14 : 13, lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, shortServerName(server.name)),
-        hostnameOf(server)
+        h('span', { title: displayName, style: { fontSize: settingsMode ? 14 : 13, lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, shortServerName(displayName)),
+        !hideAddress && hostnameOf(server)
           ? h('span', { style: panelUi.chip, title: hostnameOf(server) }, hostnameOf(server))
           : null,
         server.enabled === false ? h('span', { style: panelUi.chip }, t('settings.disabled')) : null,
@@ -742,7 +744,7 @@ function ServersManager(props) {
           },
         }, iconTrust(isKnown)),
       ),
-      h('span', { style: { fontSize: 12, lineHeight: '18px', color: settingsMode ? 'var(--dsw-alias-label-secondary, inherit)' : 'var(--dsw-alias-label-tertiary, inherit)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, subtitle(server, address)),
+      h('span', { style: { fontSize: 12, lineHeight: '18px', color: settingsMode ? 'var(--dsw-alias-label-secondary, inherit)' : 'var(--dsw-alias-label-tertiary, inherit)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, hideAddress ? platformText(server.dialect ?? server.platform) : subtitle(server, address)),
       trustPanel(server),
       test && !test.ok && trusting?.server.id !== server.id
         ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } },
@@ -759,9 +761,10 @@ function ServersManager(props) {
     const test = tests[server.name]
     const isKnown = server.hostKeyKnown === true || known.has(address)
     const output = test
-      ? (test.ok ? t('panel.testOk', { n: test.latencyMs ?? 0, platform: platformText(test.platform ?? server.dialect ?? server.platform) }) : t('panel.testFailed', { msg: test.message || test.errorCode || 'failed' }))
+      ? (test.ok ? t('panel.testOk', { n: test.latencyMs ?? 0, platform: platformText(test.platform ?? server.dialect ?? server.platform) }) : t('panel.testFailed', { msg: hideAddress ? t('panel.privateError') : test.message || test.errorCode || 'failed' }))
       : t('panel.test')
-    return renderServerCard(server, address, test, isKnown, output, isSettings)
+    const displayName = hideAddress ? privateName(server, servers.indexOf(server), t('panel.privateResource')) : server.name
+    return renderServerCard(server, address, test, isKnown, output, isSettings, displayName)
   })
   const stateNodes = [
     error ? h('div', { key: 'error', className: 'dsh-ssh-workbench-error', role: 'alert' }, t('panel.error', { msg: error })) : null,

@@ -2,12 +2,14 @@ import { ensurePanelStyle } from '../ui/controls.js'
 import { h, useEffect, useState } from '../platform.js'
 import { api, messageOf, post } from '../api.js'
 import { services } from '../state/services.js'
+import { useAddressPrivacy } from '../state/addressPrivacy.js'
 
 /** Plugin-manager bundle configuration: sidebar entry + remote write switch. */
 function SidebarSettingsForm(props) {
   const t = props.t ?? ((key) => key)
   ensurePanelStyle()
   const [enabled, setEnabled] = useState(null)
+  const [hideAddress, setHideAddress] = useAddressPrivacy()
   const [writeEnabled, setWriteEnabled] = useState(null)
   const [logMetadataOnly, setLogMetadataOnly] = useState(null)
   const [hierarchyEnabled, setHierarchyEnabled] = useState(null)
@@ -139,6 +141,13 @@ function SidebarSettingsForm(props) {
         const next = !(enabled === true)
         setEnabled(next)
         commit({ sidebar: next })
+      },
+    }),
+    switchRow({
+      key: 'hideAddress', title: t('workbench.hideAddress'), hint: t('workbench.hideAddressHint'),
+      checked: hideAddress, onToggle: () => {
+        try { setHideAddress(!hideAddress); setError('') }
+        catch (cause) { setError(t('workbench.sidebarSaveFailed', { msg: messageOf(cause) })) }
       },
     }),
     switchRow({

@@ -1,4 +1,9 @@
 const zh = {
+  'panel.privateError': '已隐藏连接详情',
+  'panel.autoShell': '使用默认 Shell',
+  'panel.privateResource': '资源',
+  'workbench.hideAddress': '隐藏资源连接地址',
+  'workbench.hideAddressHint': '在此浏览器的侧栏和设置列表隐藏账号、主机、端口和备注，用编号代替含 IP 的名称。编辑、信任确认和终端仍显示真实信息。',
   'files.batch': '多选',
   'files.uploadMenu': '上传',
   'files.folderUnsupported': '浏览器未提供文件夹层级，请使用支持目录选择的浏览器。',
